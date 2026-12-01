@@ -1,121 +1,60 @@
--- ============================================================
--- VISTAS ANALITICAS DE CICLISTAPP
--- ============================================================
+-- Vistas de reporte de CiclistApp (PostgreSQL).
+-- Ejecutar después del DDL relacional, en la base ciclistapp.
 
--- 1. Suscripciones e ingresos generados por cada plan.
-create or replace view vw_ingresos_por_plan as
+begin;
+
+-- 1. Ingresos por plan: solo suma los pagos con estado 'pagado'.
+-- Conserva los planes sin suscripciones y evita contarlas dos veces
+-- cuando una misma suscripción tiene varios pagos.
+create or replace view public.vw_ingresos_por_plan as
 select
     pl.plan_id,
     pl.nombre as plan,
     pl.precio_mensual,
     count(distinct s.suscripcion_id) as total_suscripciones,
     count(distinct s.usuario_id) as usuarios_suscritos,
-    count(p.pago_id) filter (
-        where p.estado = 'pagado'
-    ) as pagos_exitosos,
-    coalesce(
-        sum(p.monto) filter (
-            where p.estado = 'pagado'
-        ),
-        0
-    ) as ingresos_totales
-from plan_suscripcion pl
-left join suscripcion s
-    on s.plan_id = pl.plan_id
-left join pago p
-    on p.suscripcion_id = s.suscripcion_id
-group by
-    pl.plan_id,
-    pl.nombre,
-    pl.precio_mensual;
+    count(p.pago_id) filter (where p.estado = 'pagado') as pagos_exitosos,
+    coalesce(sum(p.monto) filter (where p.estado = 'pagado'), 0) as ingresos_totales
+from public.plan_suscripcion pl
+left join public.suscripcion s on s.plan_id = pl.plan_id
+left join public.pago p on p.suscripcion_id = s.suscripcion_id
+group by pl.plan_id, pl.nombre, pl.precio_mensual;
 
-
--- 2. Uso, rendimiento y calificacion de cada ruta.
--- Las metricas se calculan por separado para evitar duplicar recorridos
--- cuando una ruta tiene varias calificaciones.
-create or replace view vw_rendimiento_rutas as
-with resumen_recorridos as (
-    select
-        ruta_id,
-        count(*) as total_recorridos,
-        count(distinct usuario_id) as usuarios_diferentes,
-        avg(distancia_m) as distancia_promedio_m,
-        avg(duracion_segundos) as duracion_promedio_segundos,
-        avg(velocidad_promedio_kmh) as velocidad_promedio_kmh
-    from recorrido
-    where estado = 'completado'
-    group by ruta_id
-),
-resumen_calificaciones as (
-    select
-        ruta_id,
-        count(*) as total_calificaciones,
-        avg(puntuacion) as calificacion_promedio
-    from calificacion_ruta
-    group by ruta_id
-)
+-- 2. Una fila por suscripción, con el usuario, el plan y la vigencia actual.
+create or replace view public.vw_suscripciones_por_usuario as
 select
-    r.ruta_id,
-    r.nombre as ruta,
-    u.nombre as creador,
-    r.dificultad,
-    r.distancia_m,
-    coalesce(rr.total_recorridos, 0) as total_recorridos,
-    coalesce(rr.usuarios_diferentes, 0) as usuarios_diferentes,
-    round(rr.distancia_promedio_m, 2) as distancia_promedio_m,
-    round(rr.duracion_promedio_segundos, 2) as duracion_promedio_segundos,
-    round(rr.velocidad_promedio_kmh, 2) as velocidad_promedio_kmh,
-    coalesce(rc.total_calificaciones, 0) as total_calificaciones,
-    round(rc.calificacion_promedio, 2) as calificacion_promedio
-from ruta r
-left join usuario u
-    on u.usuario_id = r.creada_por
-left join resumen_recorridos rr
-    on rr.ruta_id = r.ruta_id
-left join resumen_calificaciones rc
-    on rc.ruta_id = r.ruta_id;
+    u.usuario_id,
+    u.nombre as usuario,
+    u.alias,
+    s.suscripcion_id,
+    pl.nombre as plan,
+    s.estado,
+    s.fecha_inicio,
+    s.fecha_fin,
+    s.renovacion_automatica,
+    (s.estado = 'activa' and current_date between s.fecha_inicio and s.fecha_fin) as vigente_hoy
+from public.suscripcion s
+join public.usuario u on u.usuario_id = s.usuario_id
+join public.plan_suscripcion pl on pl.plan_id = s.plan_id;
 
-
--- 3. Estado y severidad de las incidencias por tramo de ciclovia.
-create or replace view vw_incidencias_por_tramo as
+-- 3. Bicicletas registradas a nombre de cada usuario, incluyendo quienes
+-- no tienen ninguna. Esto no mide quién usa una bici en sus recorridos.
+create or replace view public.vw_bicicletas_por_usuario as
 select
-    c.ciclovia_id,
-    c.nombre as ciclovia,
-    t.tramo_id,
-    t.nombre as tramo,
-    count(i.incidencia_id) as total_incidencias,
-    count(i.incidencia_id) filter (
-        where i.estado = 'reportada'
-    ) as reportadas,
-    count(i.incidencia_id) filter (
-        where i.estado = 'en_revision'
-    ) as en_revision,
-    count(i.incidencia_id) filter (
-        where i.estado = 'resuelta'
-    ) as resueltas,
-    count(i.incidencia_id) filter (
-        where i.nivel in ('alta', 'critica')
-    ) as incidencias_graves,
-    max(i.reportada_en) as ultima_incidencia
-from ciclovia c
-join tramo_ciclovia t
-    on t.ciclovia_id = c.ciclovia_id
-left join incidencia i
-    on i.tramo_id = t.tramo_id
-group by
-    c.ciclovia_id,
-    c.nombre,
-    t.tramo_id,
-    t.nombre;
+    u.usuario_id,
+    u.nombre as usuario,
+    u.alias,
+    count(b.bicicleta_id) as total_bicicletas,
+    count(b.bicicleta_id) filter (where b.activa) as bicicletas_activas,
+    count(b.bicicleta_id) filter (where not b.activa) as bicicletas_inactivas,
+    max(b.creada_en) as ultimo_registro
+from public.usuario u
+left join public.bicicleta b on b.usuario_id = u.usuario_id
+group by u.usuario_id, u.nombre, u.alias;
 
+commit;
 
--- Comprobacion de las vistas creadas.
-select table_name as vista
-from information_schema.views
-where table_schema = 'public'
-  and table_name in (
-      'vw_ingresos_por_plan',
-      'vw_rendimiento_rutas',
-      'vw_incidencias_por_tramo'
-  )
-order by table_name;
+-- Consultas de ejemplo:
+-- select * from public.vw_ingresos_por_plan order by ingresos_totales desc;
+-- select * from public.vw_suscripciones_por_usuario where vigente_hoy;
+-- select * from public.vw_bicicletas_por_usuario order by total_bicicletas desc;
