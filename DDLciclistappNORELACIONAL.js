@@ -1,87 +1,5 @@
 // =====================================================
-// COLECCIÓN 1: usuarios
-// Agrupa: usuario, rol, usuario_rol, sesion_usuario, configuracion_seguridad, 
-// metodo_pago, bicicleta, ruta_favorita
-// =====================================================
-db.createCollection("usuarios", {
-  validator: {
-    $jsonSchema: {
-      bsonType: "object",
-      required: ["correo", "password_hash", "nombre", "alias"],
-      properties: {
-        correo: { bsonType: "string" },
-        password_hash: { bsonType: "string" },
-        nombre: { bsonType: "string" },
-        alias: { bsonType: "string" },
-        activo: { bsonType: "bool" },
-        creado_en: { bsonType: "date" },
-        roles: { 
-          bsonType: "array", 
-          items: { bsonType: "string" } // Ej: ["admin", "usuario_base"]
-        },
-        configuracion_seguridad: {
-          bsonType: "object",
-          properties: {
-            verificacion_dos_pasos: { bsonType: "bool" },
-            recibir_alertas_acceso: { bsonType: "bool" },
-            actualizado_en: { bsonType: "date" }
-          }
-        },
-        sesiones: {
-          bsonType: "array",
-          items: {
-            bsonType: "object",
-            properties: {
-              refresh_token_hash: { bsonType: "string" },
-              direccion_ip: { bsonType: "string" },
-              dispositivo: { bsonType: "string" },
-              creado_en: { bsonType: "date" },
-              expira_en: { bsonType: "date" },
-              revocada_en: { bsonType: ["date", "null"] }
-            }
-          }
-        },
-        metodos_pago: {
-          bsonType: "array",
-          items: {
-            bsonType: "object",
-            properties: {
-              tipo: { enum: ["tarjeta", "paypal", "mercado_pago", "transferencia"] },
-              proveedor: { bsonType: "string" },
-              ultimos_cuatro: { bsonType: "string" },
-              token_pago: { bsonType: "string" },
-              predeterminado: { bsonType: "bool" },
-              activo: { bsonType: "bool" }
-            }
-          }
-        },
-        bicicletas: {
-          bsonType: "array",
-          items: {
-            bsonType: "object",
-            properties: {
-              bicicleta_id: { bsonType: "objectId" }, // Generado internamente si se requiere referencia
-              nombre: { bsonType: "string" },
-              tipo: { enum: ["urbana", "montaña", "ruta", "electrica", "plegable", "hibrida", "otra"] },
-              marca: { bsonType: "string" },
-              modelo: { bsonType: "string" },
-              rodada: { bsonType: "string" },
-              activa: { bsonType: "bool" }
-            }
-          }
-        },
-        rutas_favoritas: {
-          bsonType: "array",
-          items: { bsonType: "objectId" } // Referencias a la colección "rutas"
-        }
-      }
-    }
-  }
-});
-
-// =====================================================
-// COLECCIÓN 2: ciclovias
-// Agrupa: ciclovia, tramo_ciclovia, tramo_colonia, colonia, municipio
+// COLECCIÓN 1: ciclovias
 // =====================================================
 db.createCollection("ciclovias", {
   validator: {
@@ -141,8 +59,7 @@ db.createCollection("ciclovias", {
 });
 
 // =====================================================
-// COLECCIÓN 3: rutas
-// Agrupa: ruta, ruta_tramo, ruta_punto_interes, calificacion_ruta
+// COLECCIÓN 2: rutas
 // =====================================================
 db.createCollection("rutas", {
   validator: {
@@ -150,7 +67,7 @@ db.createCollection("rutas", {
       bsonType: "object",
       required: ["nombre", "creada_por"],
       properties: {
-        creada_por: { bsonType: "objectId" }, // Referencia a usuarios
+        creada_por: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id en PostgreSQL
         nombre: { bsonType: "string" },
         descripcion: { bsonType: "string" },
         ubicacion_inicio: {
@@ -180,7 +97,7 @@ db.createCollection("rutas", {
           items: {
             bsonType: "object",
             properties: {
-              tramo_id: { bsonType: "objectId" }, // Referencia a subdocumento en ciclovias
+              tramo_id: { bsonType: "objectId" },
               orden: { bsonType: "int" }
             }
           }
@@ -190,7 +107,7 @@ db.createCollection("rutas", {
           items: {
             bsonType: "object",
             properties: {
-              punto_interes_id: { bsonType: "objectId" }, // Referencia a puntos_interes
+              punto_interes_id: { bsonType: "objectId" },
               orden: { bsonType: "int" }
             }
           }
@@ -200,7 +117,7 @@ db.createCollection("rutas", {
           items: {
             bsonType: "object",
             properties: {
-              usuario_id: { bsonType: "objectId" },
+              usuario_id: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id en PostgreSQL
               puntuacion: { bsonType: "int", minimum: 1, maximum: 5 },
               comentario: { bsonType: "string" },
               creada_en: { bsonType: "date" }
@@ -213,8 +130,7 @@ db.createCollection("rutas", {
 });
 
 // =====================================================
-// COLECCIÓN 4: recorridos
-// Agrupa: recorrido, recorrido_punto
+// COLECCIÓN 3: recorridos
 // =====================================================
 db.createCollection("recorridos", {
   validator: {
@@ -222,9 +138,9 @@ db.createCollection("recorridos", {
       bsonType: "object",
       required: ["usuario_id", "inicio", "estado"],
       properties: {
-        usuario_id: { bsonType: "objectId" },
-        bicicleta_id: { bsonType: "objectId" }, // Referencia a subdocumento en usuarios
-        ruta_id: { bsonType: "objectId" }, // Opcional
+        usuario_id: { bsonType: ["int", "long"] },   // Referencia a usuario.usuario_id en PostgreSQL
+        bicicleta_id: { bsonType: ["int", "long"] }, // Referencia a bicicleta.bicicleta_id en PostgreSQL
+        ruta_id: { bsonType: "objectId" },
         inicio: { bsonType: "date" },
         fin: { bsonType: "date" },
         distancia_m: { bsonType: "double" },
@@ -232,8 +148,6 @@ db.createCollection("recorridos", {
         velocidad_promedio_kmh: { bsonType: "double" },
         velocidad_maxima_kmh: { bsonType: "double" },
         estado: { enum: ["en_progreso", "completado", "cancelado"] },
-        // En MongoDB, si los puntos GPS (Time Series) son masivos (miles por viaje), 
-        // es mejor crear una colección Time Series separada. Si son reducidos, se embeben:
         puntos_gps: {
           bsonType: "array",
           items: {
@@ -259,8 +173,7 @@ db.createCollection("recorridos", {
 });
 
 // =====================================================
-// COLECCIÓN 5: incidencias
-// Agrupa: incidencia, historial_estado_incidencia
+// COLECCIÓN 4: incidencias
 // =====================================================
 db.createCollection("incidencias", {
   validator: {
@@ -268,7 +181,7 @@ db.createCollection("incidencias", {
       bsonType: "object",
       required: ["usuario_id", "tipo", "descripcion"],
       properties: {
-        usuario_id: { bsonType: "objectId" },
+        usuario_id: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id en PostgreSQL
         tramo_id: { bsonType: "objectId" },
         tipo: { enum: ["bache", "accidente", "obra", "bloqueo", "inseguridad", "inundacion", "semaforo", "otro"] },
         descripcion: { bsonType: "string" },
@@ -289,7 +202,7 @@ db.createCollection("incidencias", {
           items: {
             bsonType: "object",
             properties: {
-              cambiado_por: { bsonType: "objectId" }, // Usuario admin
+              cambiado_por: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id (admin) en PostgreSQL
               estado_anterior: { bsonType: "string" },
               estado_nuevo: { bsonType: "string" },
               comentario: { bsonType: "string" },
@@ -303,8 +216,7 @@ db.createCollection("incidencias", {
 });
 
 // =====================================================
-// COLECCIÓN 6: suscripciones
-// Agrupa: suscripcion, plan_suscripcion, pago
+// COLECCIÓN 5: suscripciones
 // =====================================================
 db.createCollection("suscripciones", {
   validator: {
@@ -312,11 +224,11 @@ db.createCollection("suscripciones", {
       bsonType: "object",
       required: ["usuario_id", "estado"],
       properties: {
-        usuario_id: { bsonType: "objectId" },
+        usuario_id: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id en PostgreSQL
         plan: {
           bsonType: "object",
           properties: {
-            plan_id: { bsonType: "objectId" }, // Referencia a colección maestra de planes o embebido
+            plan_id: { bsonType: ["int", "long"] }, // Referencia a plan_suscripcion.plan_id en PostgreSQL
             nombre: { bsonType: "string" },
             precio_mensual: { bsonType: "double" },
             duracion_dias: { bsonType: "int" },
@@ -334,6 +246,7 @@ db.createCollection("suscripciones", {
           items: {
             bsonType: "object",
             properties: {
+              metodo_pago_id: { bsonType: ["int", "long"] }, // Referencia a metodo_pago.metodo_pago_id en PostgreSQL
               metodo_pago_token: { bsonType: "string" },
               monto: { bsonType: "double" },
               fecha_pago: { bsonType: "date" },
@@ -348,8 +261,7 @@ db.createCollection("suscripciones", {
 });
 
 // =====================================================
-// COLECCIÓN 7: puntos_interes
-// Agrupa: punto_interes, estacion_bicicleta
+// COLECCIÓN 6: puntos_interes
 // =====================================================
 db.createCollection("puntos_interes", {
   validator: {
@@ -370,7 +282,6 @@ db.createCollection("puntos_interes", {
         },
         direccion: { bsonType: "string" },
         activo: { bsonType: "bool" },
-        // Embebido condicional si el tipo es 'estacion_bicicletas'
         detalles_estacion: {
           bsonType: "object",
           properties: {
@@ -389,8 +300,7 @@ db.createCollection("puntos_interes", {
 });
 
 // =====================================================
-// COLECCIÓN 8: notificaciones
-// Agrupa: notificacion
+// COLECCIÓN 7: notificaciones
 // =====================================================
 db.createCollection("notificaciones", {
   validator: {
@@ -398,8 +308,8 @@ db.createCollection("notificaciones", {
       bsonType: "object",
       required: ["usuario_id", "tipo", "titulo", "mensaje"],
       properties: {
-        usuario_id: { bsonType: "objectId" },
-        referencia_origen_id: { bsonType: "objectId" }, // ID genérico para incidencia, ruta, etc.
+        usuario_id: { bsonType: ["int", "long"] }, // Referencia a usuario.usuario_id en PostgreSQL
+        referencia_origen_id: { bsonType: "objectId" },
         tipo: { enum: ["incidencia", "ruta", "pago", "suscripcion", "sistema"] },
         titulo: { bsonType: "string" },
         mensaje: { bsonType: "string" },
@@ -412,33 +322,26 @@ db.createCollection("notificaciones", {
 });
 
 // =====================================================
-// COLECCIÓN 9: administracion
-// Agrupa: acciones_administrador, configuracion_sistema, reportes_admin
+// COLECCIÓN 8: administracion
 // =====================================================
-db.createCollection("administracion", {
-  // Aquí puedes almacenar configuraciones globales tipo Key-Value y reportes.
-  // Ejemplo documento de configuración: { _id: "config_sistema", limites_velocidad: 50, ... }
-  // Ejemplo documento de log de acciones: { tipo: "log_accion", realizado_por: ObjectId, entidad: "usuario", accion: "baneo", fecha: Date }
-});
+db.createCollection("administracion", {});
 
 // =====================================================
 // ÍNDICES PARA OPTIMIZAR EL RENDIMIENTO Y BÚSQUEDAS
 // =====================================================
 
-// 1. Índices Únicos (Usuarios)
-db.usuarios.createIndex({ "correo": 1 }, { unique: true });
-db.usuarios.createIndex({ "alias": 1 }, { unique: true });
-
-// 2. Índices Geoespaciales (2dsphere)
+// 1. Índices Geoespaciales (2dsphere)
 db.ciclovias.createIndex({ "tramos.ubicacion_inicio": "2dsphere" });
 db.rutas.createIndex({ "ubicacion_inicio": "2dsphere" });
 db.recorridos.createIndex({ "puntos_gps.coordenadas": "2dsphere" });
 db.incidencias.createIndex({ "ubicacion": "2dsphere" });
 db.puntos_interes.createIndex({ "ubicacion": "2dsphere" });
 
-// 3. Índices Compuestos y de Filtrado Rápido
+// 2. Índices Compuestos y de Filtrado Rápido
+db.rutas.createIndex({ "creada_por": 1 });
 db.recorridos.createIndex({ "usuario_id": 1, "estado": 1 });
 db.incidencias.createIndex({ "estado": 1 });
 db.suscripciones.createIndex({ "usuario_id": 1, "estado": 1 });
+db.notificaciones.createIndex({ "usuario_id": 1, "leida": 1 });
 
-print("✅ Validadores (schemas) e índices creados con éxito.");
+print("✅ Validadores (schemas) e índices creados con éxito (sin colección usuarios).");
