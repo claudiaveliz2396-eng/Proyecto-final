@@ -127,6 +127,46 @@ create table reportes_admin(
         on delete restrict
 );
 
+-- Se valida al registrar o reasignar el autor, sin invalidar el historial
+-- cuando se retire un rol después. Un autor opcional puede seguir siendo NULL.
+create function verificar_autor_administrativo()
+returns trigger
+language plpgsql
+as $$
+declare
+    autor_id int := (to_jsonb(new) ->> tg_argv[0])::int;
+begin
+    if autor_id is null then
+        return new;
+    end if;
+
+    perform 1
+    from usuario_rol ur
+    join rol r on r.rol_id = ur.rol_id
+    where ur.usuario_id = autor_id and r.nombre = 'administrador'
+    for share of ur, r;
+
+    if not found then
+        raise exception 'El usuario % requiere el rol administrador en %', autor_id, tg_table_name
+            using errcode = '23514';
+    end if;
+
+    return new;
+end;
+$$;
+
+create trigger trg_autor_acciones_admin
+before insert or update of realizado_por on acciones_administrador
+for each row execute function verificar_autor_administrativo('realizado_por');
+
+create trigger trg_autor_configuracion_sistema
+before insert or update of actualizado_por on configuracion_sistema
+for each row execute function verificar_autor_administrativo('actualizado_por');
+
+create trigger trg_autor_reportes_admin
+before insert or update of creado_por on reportes_admin
+for each row execute function verificar_autor_administrativo('creado_por');
+
 -- ============================================================
 -- 14. PLANES DE SUSCRIPCIÓN
 -- ============================================================
@@ -172,6 +212,9 @@ CREATE TABLE suscripcion (
 
     CONSTRAINT pk_suscripcion
         PRIMARY KEY (suscripcion_id),
+
+    CONSTRAINT uq_suscripcion_id_usuario
+        UNIQUE (suscripcion_id, usuario_id),
 
     CONSTRAINT fk_suscripcion_usuario
         FOREIGN KEY (usuario_id)
@@ -221,6 +264,9 @@ CREATE TABLE metodo_pago (
     CONSTRAINT pk_metodo_pago
         PRIMARY KEY (metodo_pago_id),
 
+    CONSTRAINT uq_metodo_pago_id_usuario
+        UNIQUE (metodo_pago_id, usuario_id),
+
     CONSTRAINT fk_metodo_pago_usuario
         FOREIGN KEY (usuario_id)
         REFERENCES usuario(usuario_id)
@@ -256,6 +302,7 @@ CREATE TABLE pago (
 
     suscripcion_id INT NOT NULL,
     metodo_pago_id INT,
+    usuario_id INT NOT NULL,
 
     monto DECIMAL(10,2) NOT NULL,
     fecha_pago TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -270,16 +317,15 @@ CREATE TABLE pago (
         UNIQUE (referencia),
 
     CONSTRAINT fk_pago_suscripcion
-        FOREIGN KEY (suscripcion_id)
-        REFERENCES suscripcion(suscripcion_id)
+        FOREIGN KEY (suscripcion_id, usuario_id)
+        REFERENCES suscripcion(suscripcion_id, usuario_id)
         ON UPDATE CASCADE
         ON DELETE RESTRICT,
 
     CONSTRAINT fk_pago_metodo
-        FOREIGN KEY (metodo_pago_id)
-        REFERENCES metodo_pago(metodo_pago_id)
-        ON UPDATE CASCADE
-        ON DELETE SET NULL,
+        FOREIGN KEY (metodo_pago_id, usuario_id)
+        REFERENCES metodo_pago(metodo_pago_id, usuario_id)
+        ON DELETE SET NULL (metodo_pago_id),
 
     CONSTRAINT chk_pago_monto
         CHECK (monto >= 0),
@@ -294,6 +340,31 @@ CREATE TABLE pago (
             )
         )
 );
+
+-- Conserva la compatibilidad con INSERT que solo especifica la suscripción.
+-- Las dos claves foráneas comprueban que suscripción y método sean del mismo usuario.
+create function asignar_usuario_del_pago()
+returns trigger
+language plpgsql
+as $$
+begin
+    select s.usuario_id into new.usuario_id
+    from suscripcion s
+    where s.suscripcion_id = new.suscripcion_id
+    for key share;
+
+    if not found then
+        raise exception 'No existe la suscripción %', new.suscripcion_id
+            using errcode = '23503';
+    end if;
+
+    return new;
+end;
+$$;
+
+create trigger trg_usuario_del_pago
+before insert or update of suscripcion_id on pago
+for each row execute function asignar_usuario_del_pago();
 
 -- ============================================================
 -- 18. BICICLETAS DE USUARIOS

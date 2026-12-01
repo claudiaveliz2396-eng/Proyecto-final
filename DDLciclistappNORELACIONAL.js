@@ -2,6 +2,8 @@
 // CICLISTAPP - ESQUEMA NO RELACIONAL (MONGODB)
 // Fuente de verdad para: ciclovias, rutas, recorridos GPS,
 // incidencias, puntos_interes, notificaciones y rutas_favoritas.
+// Los IDs de PostgreSQL son referencias lógicas. El código que escribe
+// los documentos debe comprobar que la fila exista en PostgreSQL.
 // =====================================================
 
 const db = db.getSiblingDB("ciclistapp");
@@ -207,6 +209,14 @@ db.createCollection("recorridos", {
           }
         }
       }
+    },
+    // Un recorrido completado debe tener fin; si hay fin, no puede preceder al inicio.
+    $expr: {
+      $cond: [
+        { $eq: [{ $ifNull: ["$fin", null] }, null] },
+        { $ne: ["$estado", "completado"] },
+        { $gte: ["$fin", "$inicio"] }
+      ]
     }
   }
 });
@@ -271,6 +281,14 @@ db.createCollection("incidencias", {
           }
         }
       }
+    },
+    // Una incidencia resuelta requiere fecha de resolución posterior o igual al reporte.
+    $expr: {
+      $cond: [
+        { $eq: [{ $ifNull: ["$resuelta_en", null] }, null] },
+        { $ne: ["$estado", "resuelta"] },
+        { $gte: ["$resuelta_en", "$reportada_en"] }
+      ]
     }
   }
 });
@@ -349,6 +367,19 @@ db.createCollection("notificaciones", {
         creada_en: { bsonType: "date" },
         leida_en: { bsonType: ["date", "null"] }
       }
+    },
+    // La fecha de lectura solo corresponde a notificaciones leídas.
+    $expr: {
+      $cond: [
+        "$leida",
+        {
+          $and: [
+            { $ne: [{ $ifNull: ["$leida_en", null] }, null] },
+            { $gte: ["$leida_en", "$creada_en"] }
+          ]
+        },
+        { $eq: [{ $ifNull: ["$leida_en", null] }, null] }
+      ]
     }
   }
 });
