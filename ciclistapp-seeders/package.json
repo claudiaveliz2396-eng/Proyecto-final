@@ -1,0 +1,19 @@
+{
+  "name": "ciclistapp-seeders",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Seeders sincronizados de PostgreSQL y MongoDB para Ciclistapp",
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "seed": "node src/seed.js",
+    "seed:reset": "node src/seed.js --reset",
+    "verify": "node src/seed.js --verify-only",
+    "validate:mongo": "node test/validate-mongo.js",
+    "test:psql": "node test/psql-integration.js",
+    "test": "node test/validate-mongo.js && node test/psql-integration.js"
+  },
+  "dependencies": {
+    "mongodb": "^6.0.0",
+    "pg": "^8.11.0"
+  }
+}
