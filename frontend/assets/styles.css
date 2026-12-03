@@ -38,3 +38,8 @@ button:disabled { opacity: .65; cursor: wait; }
     .intro { margin-bottom: 1.25rem; }
     .intro p { max-width: none; }
 }
+select { border: 1px solid #8ea69a; border-radius: .5rem; min-width: 0; padding: .7rem; font: inherit; background: #fff; color: inherit; }
+select:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
+label.checkbox-row { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.actions-row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
+.stack { display: grid; gap: 1.5rem; margin-top: 1rem; }
