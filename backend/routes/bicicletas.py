@@ -1,10 +1,11 @@
 from flask import Blueprint, g, jsonify, request
 from psycopg.errors import CheckViolation, ForeignKeyViolation
 
-from ..auth import require_user
+from ..auth import require_session
 from ..db import mongo, postgres
 
 bicicletas = Blueprint("bicicletas", __name__)
+bicicletas.before_request(require_session)
 
 TIPOS_VALIDOS = {
     "urbana",
@@ -64,8 +65,6 @@ def _validar_payload(body: dict, *, parcial: bool = False) -> dict:
 
 
 @bicicletas.get("")
-@bicicletas.get("/")
-@require_user
 def listar_bicicletas():
     """Lista todas las bicicletas del usuario autenticado."""
     usuario_id = g.usuario["usuario_id"]
@@ -88,7 +87,6 @@ def listar_bicicletas():
 
 
 @bicicletas.get("/<int:bicicleta_id>")
-@require_user
 def obtener_bicicleta(bicicleta_id: int):
     """Obtiene el detalle de una bicicleta específica del usuario."""
     usuario_id = g.usuario["usuario_id"]
@@ -108,8 +106,6 @@ def obtener_bicicleta(bicicleta_id: int):
 
 
 @bicicletas.post("")
-@bicicletas.post("/")
-@require_user
 def crear_bicicleta():
     """Registra una nueva bicicleta en PostgreSQL para el usuario en sesión."""
     body = request.get_json(silent=True)
@@ -144,7 +140,6 @@ def crear_bicicleta():
 
 
 @bicicletas.put("/<int:bicicleta_id>")
-@require_user
 def editar_bicicleta(bicicleta_id: int):
     """Actualiza los datos de una bicicleta existente del usuario."""
     body = request.get_json(silent=True)
@@ -180,7 +175,6 @@ def editar_bicicleta(bicicleta_id: int):
 
 
 @bicicletas.delete("/<int:bicicleta_id>")
-@require_user
 def eliminar_bicicleta(bicicleta_id: int):
     """
     Elimina una bicicleta.
@@ -221,6 +215,3 @@ def eliminar_bicicleta(bicicleta_id: int):
         mensaje="Bicicleta eliminada permanentemente.",
         borrado_logico=False,
     ), 200
-
-# Agrega las operaciones con @bicicletas.get(""), @bicicletas.post(""), etc.
-# Usa g.usuario["usuario_id"] y backend.db.postgres() para consultar PostgreSQL.
