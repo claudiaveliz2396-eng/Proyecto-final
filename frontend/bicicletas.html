@@ -10,73 +10,73 @@
 <body class="dashboard">
     <header class="top">
         <a class="brand" href="/panel">CiclistApp</a>
-        <nav aria-label="Navegación principal">
-            <a href="/panel" class="secondary">Volver al panel</a>
+        <div class="actions-row">
+            <a href="/panel" class="badge">Volver al panel</a>
             <button type="button" id="logout" class="secondary">Cerrar sesión</button>
-        </nav>
+        </div>
     </header>
 
     <main class="workspace">
         <h1>Mis Bicicletas</h1>
         <p class="status" role="status" id="bici-status"></p>
 
-        <section class="card" aria-labelledby="form-title">
-            <h2 id="form-title">Registrar nueva bicicleta</h2>
-            <form id="bici-form">
-                <input type="hidden" id="bicicleta_id" name="bicicleta_id">
+        <div class="stack">
+            <section class="card" aria-labelledby="form-title">
+                <h2 id="form-title">Registrar nueva bicicleta</h2>
+                <form id="bici-form">
+                    <input type="hidden" id="bicicleta_id" name="bicicleta_id">
 
-                <div>
-                    <label for="nombre">Alias / Nombre de la bici</label>
-                    <input type="text" id="nombre" name="nombre" maxlength="100" placeholder="Ej. La Flecha Azul">
-                </div>
+                    <label for="nombre">
+                        Alias / Nombre de la bici
+                        <input type="text" id="nombre" name="nombre" maxlength="100" placeholder="Ej. La Flecha Azul">
+                    </label>
 
-                <div>
-                    <label for="tipo">Tipo *</label>
-                    <select id="tipo" name="tipo" required>
-                        <option value="">Selecciona un tipo...</option>
-                        <option value="urbana">Urbana</option>
-                        <option value="montaña">Montaña</option>
-                        <option value="ruta">Ruta</option>
-                        <option value="electrica">Eléctrica</option>
-                        <option value="plegable">Plegable</option>
-                        <option value="hibrida">Híbrida</option>
-                        <option value="otra">Otra</option>
-                    </select>
-                </div>
+                    <label for="tipo">
+                        Tipo *
+                        <select id="tipo" name="tipo" required>
+                            <option value="">Selecciona un tipo...</option>
+                            <option value="urbana">Urbana</option>
+                            <option value="montaña">Montaña</option>
+                            <option value="ruta">Ruta</option>
+                            <option value="electrica">Eléctrica</option>
+                            <option value="plegable">Plegable</option>
+                            <option value="hibrida">Híbrida</option>
+                            <option value="otra">Otra</option>
+                        </select>
+                    </label>
 
-                <div>
-                    <label for="marca">Marca</label>
-                    <input type="text" id="marca" name="marca" maxlength="80" placeholder="Ej. Trek, Specialized, Mercurio">
-                </div>
+                    <label for="marca">
+                        Marca
+                        <input type="text" id="marca" name="marca" maxlength="80" placeholder="Ej. Trek, Specialized, Mercurio">
+                    </label>
 
-                <div>
-                    <label for="modelo">Modelo</label>
-                    <input type="text" id="modelo" name="modelo" maxlength="80" placeholder="Ej. Marlin 7">
-                </div>
+                    <label for="modelo">
+                        Modelo
+                        <input type="text" id="modelo" name="modelo" maxlength="80" placeholder="Ej. Marlin 7">
+                    </label>
 
-                <div>
-                    <label for="rodada">Rodada</label>
-                    <input type="text" id="rodada" name="rodada" maxlength="20" placeholder="Ej. 29, 700c, 26">
-                </div>
+                    <label for="rodada">
+                        Rodada
+                        <input type="text" id="rodada" name="rodada" maxlength="20" placeholder="Ej. 29, 700c, 26">
+                    </label>
 
-                <div>
-                    <label for="activa">
+                    <label for="activa" class="checkbox-row">
                         <input type="checkbox" id="activa" name="activa" checked>
                         Bicicleta activa
                     </label>
-                </div>
 
-                <div>
-                    <button type="submit" id="btn-submit">Guardar bicicleta</button>
-                    <button type="button" id="btn-cancelar" class="secondary" hidden>Cancelar edición</button>
-                </div>
-            </form>
-        </section>
+                    <div class="actions-row">
+                        <button type="submit" id="btn-submit">Guardar bicicleta</button>
+                        <button type="button" id="btn-cancelar" class="secondary" hidden>Cancelar edición</button>
+                    </div>
+                </form>
+            </section>
 
-        <section class="card" aria-labelledby="list-title">
-            <h2 id="list-title">Bicicletas registradas</h2>
-            <div id="lista-bicicletas" class="modules"></div>
-        </section>
+            <section class="card" aria-labelledby="list-title">
+                <h2 id="list-title">Bicicletas registradas</h2>
+                <div id="lista-bicicletas" class="modules"></div>
+            </section>
+        </div>
     </main>
 </body>
 </html>
