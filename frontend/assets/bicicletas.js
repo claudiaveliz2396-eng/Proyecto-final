@@ -18,9 +18,13 @@ const fields = {
     activa: document.querySelector("#activa"),
 };
 
-function setStatus(msg, isError = false) {
+function setStatus(msg, kind = "error") {
     statusEl.textContent = msg;
-    statusEl.dataset.error = isError ? "1" : "0";
+    if (msg && kind === "success") {
+        statusEl.dataset.kind = "success";
+    } else {
+        delete statusEl.dataset.kind;
+    }
 }
 
 function resetForm() {
@@ -78,6 +82,7 @@ function renderBicicletas(bicicletas) {
         detalles.textContent = specs.join(" · ");
 
         const acciones = document.createElement("div");
+        acciones.className = "actions-row";
 
         const btnEditar = document.createElement("button");
         btnEditar.type = "button";
@@ -102,7 +107,7 @@ async function cargarBicicletas() {
         const data = await api("/api/bicicletas");
         renderBicicletas(data.bicicletas || []);
     } catch (error) {
-        setStatus(error.message, true);
+        setStatus(error.message, "error");
     }
 }
 
@@ -116,13 +121,13 @@ async function eliminarBicicleta(bici) {
         const res = await api(`/api/bicicletas/${bici.bicicleta_id}`, {
             method: "DELETE",
         });
-        setStatus(res.mensaje || "Bicicleta eliminada.");
+        setStatus(res.mensaje || "Bicicleta eliminada.", "success");
         if (fields.id.value === String(bici.bicicleta_id)) {
             resetForm();
         }
         await cargarBicicletas();
     } catch (error) {
-        setStatus(error.message, true);
+        setStatus(error.message, "error");
     }
 }
 
@@ -148,11 +153,14 @@ form.addEventListener("submit", async (event) => {
             method,
             body: JSON.stringify(payload),
         });
-        setStatus(id ? "Bicicleta actualizada correctamente." : "Bicicleta registrada correctamente.");
+        setStatus(
+            id ? "Bicicleta actualizada correctamente." : "Bicicleta registrada correctamente.",
+            "success"
+        );
         resetForm();
         await cargarBicicletas();
     } catch (error) {
-        setStatus(error.message, true);
+        setStatus(error.message, "error");
     } finally {
         btnSubmit.disabled = false;
     }
@@ -169,7 +177,7 @@ logoutBtn.addEventListener("click", async () => {
         await api("/api/auth/logout", { method: "POST" });
         location.replace("/login");
     } catch (error) {
-        setStatus(error.message, true);
+        setStatus(error.message, "error");
         logoutBtn.disabled = false;
     }
 });
