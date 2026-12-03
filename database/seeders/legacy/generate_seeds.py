@@ -14,7 +14,7 @@ from pathlib import Path
 from faker import Faker
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 SQL_PATH = ROOT / "database" / "postgresql" / "seeds.sql"
 JSON_PATH = ROOT / "database" / "mongodb" / "seeds.json"
 NOW = datetime(2026, 11, 5, 12, 0)

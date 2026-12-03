@@ -7,9 +7,9 @@ Un solo programa (`src/seed.js`) siembra las dos bases y deja sus referencias cr
 ```bash
 npm install
 cp .env.example .env        # ajusta DATABASE_URL, MONGO_URL, MONGO_DB
-# Antes de sembrar, aplica los DDL (una sola vez por base):
-#   psql "$DATABASE_URL" -f DDLciclistapp.sql
-#   mongosh "$MONGO_URL" DDLciclistappNORELACIONAL.js
+# Desde esta carpeta, aplica los DDL una vez por base nueva.
+#   psql "$DATABASE_URL" -f ../../postgresql/DDLciclistapp.sql
+#   mongosh "$MONGO_URL" --file ../../mongodb/DDLciclistappNORELACIONAL.js
 
 npm run seed           # siembra y verifica
 npm run seed:reset     # borra SOLO lo sembrado y vuelve a sembrar
@@ -50,9 +50,11 @@ y cada `entidad_id` administrativo existe. Termina con código 1 si algo no cuad
 ## Pruebas
 
 ```bash
-DDL_SQL=ruta/DDLciclistapp.sql DDL_MONGO=ruta/DDLciclistappNORELACIONAL.js \
 PG_SOCKET_DIR=/var/run/postgresql PG_PORT=5432 PG_USER=postgres npm test
 ```
+
+Las pruebas leen los DDL de `database/postgresql` y `database/mongodb`. Puedes usar
+`DDL_SQL` y `DDL_MONGO` para indicar otros archivos.
 
 - `test/validate-mongo.js`: valida todos los documentos contra los `$jsonSchema`/`$expr` leídos del propio DDL.
 - `test/psql-integration.js`: corre el flujo completo contra un PostgreSQL real (crea y borra su propia base
