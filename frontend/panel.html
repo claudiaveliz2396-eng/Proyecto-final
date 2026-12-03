@@ -1,24 +1,45 @@
-<!doctype html>
-<html lang="es-MX">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Panel | CiclistApp</title>
-    <link rel="stylesheet" href="/assets/styles.css">
-    <script type="module" src="/assets/panel.js"></script>
-</head>
-<body class="dashboard">
-    <header class="top">
-        <a class="brand" href="/panel">CiclistApp</a>
-        <button type="button" id="logout" class="secondary">Cerrar sesión</button>
-    </header>
-    <main class="workspace">
-        <h1 id="saludo">Hola, {{ usuario.nombre }}</h1>
-        <p class="status" role="status" id="panel-status"></p>
-        <section class="modules" aria-label="Módulos de CiclistApp">
-            <article class="card"><h2>Bicicletas</h2><p>Bicicletas registradas en PostgreSQL.</p><p class="badge">CRUD por integrar</p></article>
-            <article class="card"><h2>Rutas</h2><p>Rutas ciclistas almacenadas en MongoDB.</p><p class="badge">CRUD por integrar</p></article>
-        </section>
-    </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Mi panel{% endblock %}
+{% block scripts %}<script type="module" src="/assets/panel.js"></script>{% endblock %}
+{% block body_class %}dashboard{% endblock %}
+{% block brand_link %}/panel{% endblock %}
+{% block header_action %}
+<button type="button" id="logout" class="button-secondary">Cerrar sesión</button>
+{% endblock %}
+{% block main %}
+<main class="workspace">
+    <section class="welcome" aria-labelledby="saludo">
+        <div class="welcome-copy">
+            <p class="eyebrow city-kicker">Mi panel</p>
+            <h1 id="saludo">Hola, {{ usuario.nombre }}</h1>
+            <p>Aquí van tus bicis y las rutas de tus próximas rodadas.</p>
+        </div>
+        <img src="/assets/rodada.svg" alt="" width="700" height="428">
+    </section>
+    <p class="status" role="status" id="panel-status"></p>
+    <section class="modules" aria-label="Módulos de CiclistApp">
+        <article class="module" id="modulo-bicicletas">
+            <span class="module-icon" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="7" cy="22" r="5"/><circle cx="25" cy="22" r="5"/>
+                    <path d="M7 22l5-9 5 9H7m5-9h9l-4 9m8 0L21 9h4m-15 1h5"/>
+                </svg>
+            </span>
+            <h2>Bicicletas</h2>
+            <p>Consulta y administra las bicis que tienes registradas.</p>
+            <small>Próximamente</small>
+        </article>
+        <article class="module module-routes" id="modulo-rutas">
+            <span class="module-icon" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="7" cy="24" r="3"/><circle cx="25" cy="8" r="3"/>
+                    <path d="M10 24h11a4 4 0 0 0 0-8H11a4 4 0 0 1 0-8h11"/>
+                </svg>
+            </span>
+            <h2>Rutas</h2>
+            <p>Revisa tus trayectos y encuentra lugares para rodar.</p>
+            <small>Próximamente</small>
+        </article>
+    </section>
+</main>
+{% endblock %}

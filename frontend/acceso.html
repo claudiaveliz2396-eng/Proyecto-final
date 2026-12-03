@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block scripts %}<script type="module" src="/assets/auth.js"></script>{% endblock %}
+{% block body_class %}access-page{% endblock %}
+{% block main %}
+<main class="access">
+    <section class="city" aria-label="Guadalajara sobre ruedas">
+        <div class="city-copy">
+            <p class="eyebrow city-kicker"><span aria-hidden="true"></span> Movilidad urbana</p>
+            <p class="city-title">Guadalajara<br><em>sobre ruedas.</em></p>
+        </div>
+        <img class="city-art" src="/assets/rodada.svg" alt="" width="700" height="428">
+        <div class="city-caption">
+            <span>Guadalajara, Jalisco</span>
+            <span>20.67° N, 103.35° O</span>
+        </div>
+    </section>
+    <section class="access-main" aria-labelledby="access-heading">
+        <div class="access-panel">
+            {% block form_content %}{% endblock %}
+        </div>
+    </section>
+</main>
+{% endblock %}
