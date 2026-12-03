@@ -89,9 +89,16 @@ def create_app(config=None):
             return redirect(url_for("login_page"))
         return render_template("panel.html", usuario=usuario)
 
+    @app.get("/bicicletas")
+    def bicicletas_page():
+        usuario = current_user()
+        if not usuario:
+            return redirect(url_for("login_page"))
+        return render_template("bicicletas.html", usuario=usuario)
+
     @app.after_request
     def headers(response):
-        if request.path.startswith("/api/") or request.path == "/panel":
+        if request.path.startswith("/api/") or request.path in {"/panel", "/bicicletas"}:
             response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
