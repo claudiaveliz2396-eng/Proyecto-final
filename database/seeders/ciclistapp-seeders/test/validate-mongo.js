@@ -10,7 +10,7 @@ const { buildMongoDataset } = require('../src/dataset');
 const { checkConsistency } = require('../src/verify');
 const { MONGO_COLLECTIONS } = require('../src/constants');
 
-const ddlPath = process.argv[2] || path.join(__dirname, '..', '..', 'DDLciclistappNORELACIONAL.js');
+const ddlPath = process.argv[2] || path.join(__dirname, '..', '..', '..', 'mongodb', 'DDLciclistappNORELACIONAL.js');
 const { validators, indexes } = loadDdl(ddlPath);
 
 // IDs ficticios de PostgreSQL con la misma forma que devuelve loadRefs().

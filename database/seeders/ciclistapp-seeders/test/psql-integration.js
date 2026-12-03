@@ -18,9 +18,9 @@ const cfg = {
   port: process.env.PG_PORT || '5432',
   user: process.env.PG_USER || 'postgres',
 };
-const root = path.join(__dirname, '..', '..');
-const DDL_SQL = process.env.DDL_SQL || path.join(root, 'DDLciclistapp.sql');
-const DDL_MONGO = process.env.DDL_MONGO || path.join(root, 'DDLciclistappNORELACIONAL.js');
+const databaseDir = path.join(__dirname, '..', '..', '..');
+const DDL_SQL = process.env.DDL_SQL || path.join(databaseDir, 'postgresql', 'DDLciclistapp.sql');
+const DDL_MONGO = process.env.DDL_MONGO || path.join(databaseDir, 'mongodb', 'DDLciclistappNORELACIONAL.js');
 const DB = 'ciclistapp_seedtest';
 
 const psql = (db, ...args) =>
