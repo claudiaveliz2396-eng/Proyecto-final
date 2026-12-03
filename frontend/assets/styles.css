@@ -9,7 +9,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-underline-offset: .18em; }
-a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
 .auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 3rem; max-width: 61rem; min-height: 100dvh; margin: auto; padding: 2rem; }
 .brand { font-size: clamp(1.65rem, 5vw, 3rem); font-weight: 800; letter-spacing: -.055em; text-decoration: none; }
 .intro p { max-width: 23ch; line-height: 1.55; }
@@ -20,7 +20,7 @@ h1 { letter-spacing: -.03em; }
 form { display: grid; gap: 1rem; }
 label { display: grid; gap: .35rem; font-weight: 600; }
 small { font-weight: 400; color: #496052; }
-input { border: 1px solid #8ea69a; border-radius: .5rem; min-width: 0; padding: .7rem; font: inherit; }
+input, select { border: 1px solid #8ea69a; border-radius: .5rem; min-width: 0; padding: .7rem; font: inherit; background: #fff; color: inherit; }
 button { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: .5rem; padding: .72rem 1rem; cursor: pointer; font: inherit; font-weight: 650; }
 button:disabled { opacity: .65; cursor: wait; }
 .secondary { background: #fff; color: var(--accent); }
@@ -32,14 +32,12 @@ button:disabled { opacity: .65; cursor: wait; }
 .workspace { max-width: 62rem; margin: 2rem auto; padding: 0 1rem; }
 .modules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.5rem; }
 .badge { display: inline-block; padding: .35rem .6rem; border-radius: .4rem; background: #eef3ef; font-size: .875rem; }
+label.checkbox-row { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.actions-row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
+.stack { display: grid; gap: 1.5rem; margin-top: 1rem; }
 @media (max-width: 42rem) {
     .auth, .modules { grid-template-columns: 1fr; }
     .auth { display: block; padding: 1.25rem; }
     .intro { margin-bottom: 1.25rem; }
     .intro p { max-width: none; }
 }
-select { border: 1px solid #8ea69a; border-radius: .5rem; min-width: 0; padding: .7rem; font: inherit; background: #fff; color: inherit; }
-select:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
-label.checkbox-row { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
-.actions-row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
-.stack { display: grid; gap: 1.5rem; margin-top: 1rem; }
