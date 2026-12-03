@@ -1,32 +1,20 @@
-<!doctype html>
-<html lang="es-MX">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Iniciar sesión | CiclistApp</title>
-    <link rel="stylesheet" href="/assets/styles.css">
-    <script type="module" src="/assets/auth.js"></script>
-</head>
-<body>
-    <main class="auth">
-        <section class="intro">
-            <a class="brand" href="/">CiclistApp</a>
-            <p>Administra tus bicicletas y organiza tus rutas desde tu cuenta.</p>
-        </section>
-        <section class="card">
-            <h1>Iniciar sesión</h1>
-            <form method="post" action="/api/auth/login" data-auth="login">
-                <label>Correo electrónico
-                    <input type="email" name="correo" autocomplete="username" maxlength="255" required>
-                </label>
-                <label>Contraseña
-                    <input type="password" name="password" autocomplete="current-password" required>
-                </label>
-                <p class="status" role="status"></p>
-                <button type="submit">Entrar</button>
-            </form>
-            <p>¿Primera vez? <a href="/registro">Crea una cuenta</a>.</p>
-        </section>
-    </main>
-</body>
-</html>
+{% extends "acceso.html" %}
+{% block title %}Iniciar sesión{% endblock %}
+{% block header_action %}<a class="nav-link" href="/registro">Crear cuenta</a>{% endblock %}
+{% block form_content %}
+<p class="eyebrow form-kicker">Tu cuenta</p>
+<h1 id="access-heading">Inicia sesión</h1>
+<p class="form-intro">Entra para consultar tus bicicletas y tus rutas.</p>
+<form method="post" action="/api/auth/login" data-auth="login">
+    <label for="correo">Correo electrónico
+        <input id="correo" type="email" name="correo" autocomplete="username" maxlength="255"
+               placeholder="tu@correo.mx" required>
+    </label>
+    <label for="password">Contraseña
+        <input id="password" type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <p class="status" role="status"></p>
+    <button class="button-primary" type="submit">Entrar</button>
+</form>
+<p class="form-footer">¿Todavía no tienes cuenta? <a href="/registro">Regístrate</a></p>
+{% endblock %}

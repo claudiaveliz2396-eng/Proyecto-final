@@ -1,29 +1,23 @@
-<!doctype html>
-<html lang="es-MX">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Mis Bicicletas | CiclistApp</title>
-    <link rel="stylesheet" href="/assets/styles.css">
-    <script type="module" src="/assets/bicicletas.js"></script>
-</head>
-<body class="dashboard">
-    <header class="top">
-        <a class="brand" href="/panel">CiclistApp</a>
-        <div class="actions-row">
-            <a href="/panel" class="badge">Volver al panel</a>
-            <button type="button" id="logout" class="secondary">Cerrar sesión</button>
-        </div>
-    </header>
-
-    <main class="workspace">
-        <h1>Mis Bicicletas</h1>
+{% extends "base.html" %}
+{% block title %}Mis bicicletas{% endblock %}
+{% block scripts %}<script type="module" src="/assets/bicicletas.js"></script>{% endblock %}
+{% block body_class %}dashboard{% endblock %}
+{% block brand_link %}/panel{% endblock %}
+{% block header_action %}
+<div class="header-actions">
+    <a href="/panel" class="nav-link">Volver al panel</a>
+    <button type="button" id="logout" class="button-secondary">Cerrar sesión</button>
+</div>
+{% endblock %}
+{% block main %}
+<main class="workspace bike-workspace">
+        <h1>Mis bicicletas</h1>
         <p class="status" role="status" id="bici-status"></p>
 
         <div class="stack">
             <section class="card" aria-labelledby="form-title">
                 <h2 id="form-title">Registrar nueva bicicleta</h2>
-                <form id="bici-form">
+                <form id="bici-form" method="post" action="/api/bicicletas">
                     <input type="hidden" id="bicicleta_id" name="bicicleta_id">
 
                     <label for="nombre">
@@ -66,8 +60,8 @@
                     </label>
 
                     <div class="actions-row">
-                        <button type="submit" id="btn-submit">Guardar bicicleta</button>
-                        <button type="button" id="btn-cancelar" class="secondary" hidden>Cancelar edición</button>
+                        <button type="submit" id="btn-submit" class="button-primary">Guardar bicicleta</button>
+                        <button type="button" id="btn-cancelar" class="button-secondary" hidden>Cancelar edición</button>
                     </div>
                 </form>
             </section>
@@ -77,6 +71,5 @@
                 <div id="lista-bicicletas" class="modules"></div>
             </section>
         </div>
-    </main>
-</body>
-</html>
+</main>
+{% endblock %}
