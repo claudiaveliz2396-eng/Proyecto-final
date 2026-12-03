@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Crear cuenta | CiclistApp</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+    <script type="module" src="/assets/auth.js"></script>
+</head>
+<body>
+    <main class="auth">
+        <section class="intro">
+            <a class="brand" href="/">CiclistApp</a>
+            <p>Administra tus bicicletas y organiza tus rutas desde tu cuenta.</p>
+        </section>
+        <section class="card">
+            <h1>Crear cuenta</h1>
+            <form method="post" action="/api/auth/registro" data-auth="registro">
+                <label>Nombre
+                    <input name="nombre" autocomplete="name" maxlength="120" required>
+                </label>
+                <label>Alias
+                    <input name="alias" pattern="[a-zA-Z0-9_]{3,60}" autocomplete="off" required>
+                    <small>De 3 a 60 letras sin acento, números o guion bajo.</small>
+                </label>
+                <label>Correo electrónico
+                    <input type="email" name="correo" autocomplete="email" maxlength="255" required>
+                </label>
+                <label>Contraseña
+                    <input type="password" name="password" autocomplete="new-password" minlength="12" aria-describedby="password-note" required>
+                    <small id="password-note">Usa al menos 12 caracteres.</small>
+                </label>
+                <p class="status" role="status"></p>
+                <button type="submit">Registrarme</button>
+            </form>
+            <p>¿Ya tienes cuenta? <a href="/login">Inicia sesión</a>.</p>
+        </section>
+    </main>
+</body>
+</html>

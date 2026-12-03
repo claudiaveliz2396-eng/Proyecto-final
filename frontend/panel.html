@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Panel | CiclistApp</title>
+    <link rel="stylesheet" href="/assets/styles.css">
+    <script type="module" src="/assets/panel.js"></script>
+</head>
+<body class="dashboard">
+    <header class="top">
+        <a class="brand" href="/panel">CiclistApp</a>
+        <button type="button" id="logout" class="secondary">Cerrar sesión</button>
+    </header>
+    <main class="workspace">
+        <h1 id="saludo">Hola, {{ usuario.nombre }}</h1>
+        <p class="status" role="status" id="panel-status"></p>
+        <section class="modules" aria-label="Módulos de CiclistApp">
+            <article class="card"><h2>Bicicletas</h2><p>Bicicletas registradas en PostgreSQL.</p><p class="badge">CRUD por integrar</p></article>
+            <article class="card"><h2>Rutas</h2><p>Rutas ciclistas almacenadas en MongoDB.</p><p class="badge">CRUD por integrar</p></article>
+        </section>
+    </main>
+</body>
+</html>
