@@ -8,7 +8,9 @@ from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 from .auth import auth, current_user, limiter, require_user
 from .db import init_db
+from .routes.administracion import administracion
 from .routes.bicicletas import bicicletas
+from .routes.perfil import perfil
 from .routes.rutas import rutas
 
 root = Path(__file__).resolve().parents[1]
@@ -49,6 +51,8 @@ def create_app(config=None):
 
     limiter.init_app(app)
     app.register_blueprint(auth, url_prefix="/api/auth")
+    app.register_blueprint(administracion)
+    app.register_blueprint(perfil)
 
     @require_user
     def pending():
@@ -98,7 +102,7 @@ def create_app(config=None):
 
     @app.after_request
     def headers(response):
-        if request.path.startswith("/api/") or request.path in {"/panel", "/bicicletas"}:
+        if request.path.startswith("/api/") or request.path in {"/panel", "/perfil", "/bicicletas", "/administracion"}:
             response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "

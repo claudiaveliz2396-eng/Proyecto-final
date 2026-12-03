@@ -24,6 +24,10 @@ create table rol (
     descripcion varchar(255)
 );
 
+insert into rol (nombre, descripcion)
+values ('administrador', 'Acceso a funciones administrativas'),
+       ('ciclista', 'Acceso a rutas y a su propia cuenta');
+
 -- 3. roles asignados a los usuarios
 create table usuario_rol (
     usuario_id int not null,

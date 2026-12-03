@@ -37,7 +37,14 @@ def current_user():
         if token:
             g.usuario = postgres().execute(
                 """
-                select u.usuario_id, u.correo, u.nombre, u.alias
+                select u.usuario_id, u.correo, u.nombre, u.alias,
+                       array(
+                           select r.nombre
+                           from public.usuario_rol ur
+                           join public.rol r using (rol_id)
+                           where ur.usuario_id = u.usuario_id
+                           order by r.nombre
+                       ) as roles
                 from public.sesion_usuario s join public.usuario u using (usuario_id)
                 where s.refresh_token_hash = %s and s.revocada_en is null
                   and s.expira_en > current_timestamp and u.activo
@@ -113,13 +120,24 @@ def register():
     ):
         return jsonify(error="Revisa el correo, el nombre, el alias (3–60 letras sin acento, números o _) y la contraseña (mínimo 12 caracteres, máximo 72 bytes)."), 400
     digest = bcrypt.hashpw(password, bcrypt.gensalt(rounds=12)).decode("ascii")
-    user = postgres().execute(
-        """insert into public.usuario (correo, password_hash, nombre, alias)
-           values (%s, %s, %s, %s) on conflict do nothing returning usuario_id, correo, nombre, alias""",
-        (correo, digest, nombre, alias),
-    ).fetchone()
-    if not user:
-        return jsonify(error="No se pudo registrar con ese correo o alias."), 409
+    connection = postgres()
+    with connection.transaction():
+        role = connection.execute(
+            "select rol_id from public.rol where nombre = 'ciclista' for key share",
+        ).fetchone()
+        if not role:
+            return jsonify(error="El registro no está disponible. Falta configurar los roles."), 503
+        user = connection.execute(
+            """insert into public.usuario (correo, password_hash, nombre, alias)
+               values (%s, %s, %s, %s) on conflict do nothing returning usuario_id, correo, nombre, alias""",
+            (correo, digest, nombre, alias),
+        ).fetchone()
+        if not user:
+            return jsonify(error="No se pudo registrar con ese correo o alias."), 409
+        connection.execute(
+            "insert into public.usuario_rol (usuario_id, rol_id) values (%s, %s)",
+            (user["usuario_id"], role["rol_id"]),
+        )
     return jsonify(usuario=user), 201
 
 

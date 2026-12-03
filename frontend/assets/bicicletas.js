@@ -151,7 +151,7 @@ form.addEventListener("submit", async (event) => {
     try {
         await api(url, {
             method,
-            body: JSON.stringify(payload),
+            data: payload,
         });
         setStatus(
             id ? "Bicicleta actualizada correctamente." : "Bicicleta registrada correctamente.",

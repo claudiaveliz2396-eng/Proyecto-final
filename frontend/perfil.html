@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Mi perfil{% endblock %}
+{% block scripts %}<script type="module" src="{{ url_for('static', filename='perfil.js') }}"></script>{% endblock %}
+{% block body_class %}dashboard{% endblock %}
+{% block brand_link %}/panel{% endblock %}
+{% block header_action %}
+<a class="nav-link" href="{{ url_for('panel_page') }}">Volver al panel</a>
+{% endblock %}
+{% block main %}
+<main class="workspace">
+    <h1>Mi perfil</h1>
+    <p class="status" id="perfil-status" role="status"{% if aviso %} data-kind="success"{% endif %}>{{ aviso }}</p>
+
+    <div class="modules perfil-modulos">
+        <section class="module" aria-labelledby="datos-cuenta">
+            <h2 id="datos-cuenta">Datos de la cuenta</h2>
+            <form class="perfil-form" action="{{ url_for('perfil.actualizar') }}" method="post" data-method="PUT" data-after="?guardado=perfil">
+                <label>Nombre
+                    <input name="nombre" value="{{ usuario.nombre }}" maxlength="120" autocomplete="name" required>
+                </label>
+                <label>Correo
+                    <input type="email" name="correo" value="{{ usuario.correo }}" maxlength="255" autocomplete="email" required>
+                </label>
+                <label>Alias
+                    <input name="alias" value="{{ usuario.alias }}" minlength="3" maxlength="60" pattern="[a-zA-Z0-9_]+" autocomplete="username" required>
+                </label>
+                <button class="button-primary" type="submit">Guardar datos</button>
+            </form>
+        </section>
+
+        <section class="module" aria-labelledby="mi-suscripcion">
+            <h2 id="mi-suscripcion">Mi suscripción</h2>
+            <p>Registra tu plan de CiclistApp y consulta cuándo vence.</p>
+            {% set vigente = suscripcion and suscripcion.estado in ["activa", "pendiente"] %}
+            {% if suscripcion %}
+            <dl class="perfil-vigencia">
+                <div><dt>Plan registrado</dt><dd>{{ suscripcion.nombre }}</dd></div>
+                <div><dt>Estado en CiclistApp</dt><dd>{{ suscripcion.estado | capitalize }}</dd></div>
+                <div><dt>Vigencia</dt><dd>{{ suscripcion.fecha_inicio.strftime('%d/%m/%Y') }} al {{ suscripcion.fecha_fin.strftime('%d/%m/%Y') }}</dd></div>
+            </dl>
+            {% endif %}
+            {% if planes %}
+            <form class="perfil-form" action="{{ url_for('perfil.guardar_suscripcion') }}" method="post" data-method="PUT" data-after="?guardado=plan">
+                <label>Plan
+                    <select name="plan_id" required>
+                        <option value="">Selecciona tu plan</option>
+                        {% for plan in planes %}
+                        <option value="{{ plan.plan_id }}"{% if vigente and plan.plan_id == suscripcion.plan_id %} selected{% endif %}>{{ plan.nombre }} · {{ plan.duracion_dias }} {{ 'día' if plan.duracion_dias == 1 else 'días' }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Fecha de inicio
+                    <input type="date" name="fecha_inicio" value="{{ suscripcion.fecha_inicio if vigente else hoy }}" max="{{ hoy }}" required>
+                </label>
+                <button class="button-primary" type="submit">Guardar suscripción</button>
+            </form>
+            {% else %}
+            <p>Aún no hay planes disponibles en el catálogo.</p>
+            {% endif %}
+            {% if vigente %}
+            <form class="perfil-form" action="{{ url_for('perfil.quitar_suscripcion') }}" method="post" data-method="DELETE" data-after="?guardado=baja-plan">
+                <button class="button-secondary" type="submit">Quitar plan de mi perfil</button>
+            </form>
+            {% endif %}
+        </section>
+
+        <section class="module" aria-labelledby="baja-cuenta">
+            <h2 id="baja-cuenta">Dar de baja mi cuenta</h2>
+            <p>La cuenta se desactiva y se cierran tus sesiones. Tu historial queda guardado.</p>
+            <form class="perfil-form" action="{{ url_for('perfil.dar_de_baja') }}" method="post" data-method="DELETE" data-after="{{ url_for('login_page') }}">
+                <label>Confirma tu contraseña
+                    <input type="password" name="password" autocomplete="current-password" required>
+                </label>
+                <button class="button-secondary perfil-baja" type="submit">Dar de baja mi cuenta</button>
+            </form>
+        </section>
+    </div>
+</main>
+{% endblock %}

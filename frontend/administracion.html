@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Administración{% endblock %}
+{% block scripts %}<script type="module" src="{{ url_for('static', filename='administracion.js') }}"></script>{% endblock %}
+{% block body_class %}dashboard{% endblock %}
+{% block brand_link %}/panel{% endblock %}
+{% block header_action %}
+<a class="nav-link" href="{{ url_for('panel_page') }}">Volver al panel</a>
+{% endblock %}
+{% block main %}
+<main class="workspace">
+    <h1>Administración</h1>
+    <p class="status" id="admin-status" role="status"{% if role_guardado %} data-kind="success"{% endif %}>{{ "Se guardó el rol de administrador." if role_guardado else "" }}</p>
+    <section class="module admin-section" aria-labelledby="cuentas">
+        <h2 id="cuentas">Usuarios y suscripciones</h2>
+        <div class="admin-table-scroll" role="region" aria-labelledby="cuentas" tabindex="0">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Usuario</th>
+                        <th scope="col">Cuenta</th>
+                        <th scope="col">Roles</th>
+                        <th scope="col">Suscripción</th>
+                        <th scope="col">Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for cuenta in cuentas %}
+                    <tr>
+                        <th scope="row">
+                            {{ cuenta.nombre }}
+                            <small>{{ cuenta.correo }} · @{{ cuenta.alias }} · ID {{ cuenta.usuario_id }}</small>
+                        </th>
+                        <td>{{ "Activa" if cuenta.activo else "Inactiva" }}</td>
+                        <td>{{ cuenta.roles | map('capitalize') | join(', ') or "Sin rol" }}</td>
+                        <td>
+                            {% if cuenta.plan %}
+                            {{ cuenta.plan }}
+                            <small>{{ cuenta.estado_plan | capitalize }} · vence el {{ cuenta.fecha_fin.strftime('%d/%m/%Y') }}</small>
+                            {% else %}
+                            Sin suscripción
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if cuenta.activo and "administrador" not in cuenta.roles %}
+                            <button type="button" class="button-secondary"
+                                    data-otorgar="{{ url_for('administracion.otorgar_administrador', usuario_id=cuenta.usuario_id) }}"
+                                    data-alias="{{ cuenta.alias }}">Hacer administrador</button>
+                            {% else %}
+                            —
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section class="module admin-section" aria-labelledby="acciones-recientes">
+        <h2>Acciones recientes</h2>
+        {% if acciones %}
+        <ul>
+            {% for accion in acciones %}
+            <li>
+                <strong>
+                    {% if accion.entidad_afectada == "usuario_rol:administrador" %}
+                    Rol de administrador otorgado al usuario {{ accion.entidad_id }}
+                    {% else %}
+                    {{ accion.entidad_afectada or "Entidad sin especificar" }}{% if accion.entidad_id %} · {{ accion.entidad_id }}{% endif %}
+                    {% endif %}
+                </strong>
+                <span>por {{ accion.alias }}{% if accion.realizado_en %} · <time datetime="{{ accion.realizado_en.isoformat() }}">{{ accion.realizado_en.strftime('%d/%m/%Y %H:%M') }}</time>{% endif %}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Aún no hay acciones administrativas registradas.</p>
+        {% endif %}
+    </section>
+</main>
+{% endblock %}

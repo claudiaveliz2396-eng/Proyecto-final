@@ -1,40 +1,28 @@
-<!doctype html>
-<html lang="es-MX">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Crear cuenta | CiclistApp</title>
-    <link rel="stylesheet" href="/assets/styles.css">
-    <script type="module" src="/assets/auth.js"></script>
-</head>
-<body>
-    <main class="auth">
-        <section class="intro">
-            <a class="brand" href="/">CiclistApp</a>
-            <p>Administra tus bicicletas y organiza tus rutas desde tu cuenta.</p>
-        </section>
-        <section class="card">
-            <h1>Crear cuenta</h1>
-            <form method="post" action="/api/auth/registro" data-auth="registro">
-                <label>Nombre
-                    <input name="nombre" autocomplete="name" maxlength="120" required>
-                </label>
-                <label>Alias
-                    <input name="alias" pattern="[a-zA-Z0-9_]{3,60}" autocomplete="off" required>
-                    <small>De 3 a 60 letras sin acento, números o guion bajo.</small>
-                </label>
-                <label>Correo electrónico
-                    <input type="email" name="correo" autocomplete="email" maxlength="255" required>
-                </label>
-                <label>Contraseña
-                    <input type="password" name="password" autocomplete="new-password" minlength="12" aria-describedby="password-note" required>
-                    <small id="password-note">Usa al menos 12 caracteres.</small>
-                </label>
-                <p class="status" role="status"></p>
-                <button type="submit">Registrarme</button>
-            </form>
-            <p>¿Ya tienes cuenta? <a href="/login">Inicia sesión</a>.</p>
-        </section>
-    </main>
-</body>
-</html>
+{% extends "acceso.html" %}
+{% block title %}Crear cuenta{% endblock %}
+{% block header_action %}<a class="nav-link" href="/login">Iniciar sesión</a>{% endblock %}
+{% block form_content %}
+<p class="eyebrow form-kicker">Registro</p>
+<h1 id="access-heading">Crea tu cuenta</h1>
+<p class="form-intro">Completa tus datos para empezar.</p>
+<form method="post" action="/api/auth/registro" data-auth="registro">
+    <label for="nombre">Nombre
+        <input id="nombre" name="nombre" autocomplete="name" maxlength="120" required>
+    </label>
+    <label for="alias">Alias
+        <input id="alias" name="alias" pattern="[a-zA-Z0-9_]{3,60}" autocomplete="off" aria-describedby="alias-note" required>
+        <small id="alias-note">De 3 a 60 letras sin acento, números o guiones bajos.</small>
+    </label>
+    <label for="correo">Correo electrónico
+        <input id="correo" type="email" name="correo" autocomplete="email" maxlength="255"
+               placeholder="tu@correo.mx" required>
+    </label>
+    <label for="password">Contraseña
+        <input id="password" type="password" name="password" autocomplete="new-password" minlength="12" aria-describedby="password-note" required>
+        <small id="password-note">Usa al menos 12 caracteres.</small>
+    </label>
+    <p class="status" role="status"></p>
+    <button class="button-primary" type="submit">Registrarme</button>
+</form>
+<p class="form-footer">¿Ya tienes cuenta? <a href="/login">Inicia sesión</a></p>
+{% endblock %}
