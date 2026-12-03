@@ -1,0 +1,1172 @@
+diff --git a/backend/app.py b/backend/app.py
+index b268686..56b070c 100644
+--- a/backend/app.py
++++ b/backend/app.py
+@@ -63,7 +63,7 @@ def create_app(config=None):
+     def missing(error):
+         if request.url_rule is None and any(
+             request.path == path or request.path.startswith(path + "/")
+-            for path in ("/api/bicicletas", "/api/rutas")
++            for path in ("/api/bicicletas",)
+         ):
+             return pending()
+         if request.path.startswith("/api/"):
+@@ -89,9 +89,16 @@ def create_app(config=None):
+             return redirect(url_for("login_page"))
+         return render_template("panel.html", usuario=usuario)
+ 
++    @app.get("/rutas")
++    def rutas_page():
++        usuario = current_user()
++        if not usuario:
++            return redirect(url_for("login_page"))
++        return render_template("rutas.html", usuario=usuario)
++
+     @app.after_request
+     def headers(response):
+-        if request.path.startswith("/api/") or request.path == "/panel":
++        if request.path.startswith("/api/") or request.path in ("/panel", "/rutas"):
+             response.headers["Cache-Control"] = "no-store"
+         response.headers["Content-Security-Policy"] = (
+             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+diff --git a/backend/routes/rutas.py b/backend/routes/rutas.py
+index 511b24a..14bdd66 100644
+--- a/backend/routes/rutas.py
++++ b/backend/routes/rutas.py
+@@ -1,9 +1,306 @@
+-from flask import Blueprint
++"""CRUD de rutas ciclistas, guardadas en la colección ``rutas`` de MongoDB.
+ 
+-from ..auth import require_session
++Reglas de acceso:
++- Cada persona ve sus propias rutas y las rutas públicas y activas de las demás.
++- Solo quien creó una ruta puede editarla o borrarla.
++- ``creada_por`` sale siempre de la sesión; nunca se acepta del cuerpo de la petición.
++- Las calificaciones, los tramos y los puntos de interés no se editan aquí.
++
++Los documentos cumplen el validador ``$jsonSchema`` de ``rutas`` definido en
++DDLciclistappNORELACIONAL.js (ubicaciones GeoJSON en orden [longitud, latitud]).
++"""
++import math
++from datetime import datetime, timezone
++
++from bson import ObjectId
++from bson.errors import InvalidId
++from flask import Blueprint, current_app, g, jsonify, request
++from pymongo import ReturnDocument
++from pymongo.errors import PyMongoError
++
++from ..auth import json_fields, require_session
++from ..db import mongo
+ 
+ rutas = Blueprint("rutas", __name__)
+ rutas.before_request(require_session)
+ 
+-# Agrega las operaciones con @rutas.get(""), @rutas.post(""), etc.
+-# Usa g.usuario["usuario_id"] para creada_por y backend.db.mongo().rutas.
++DIFICULTADES = ("facil", "media", "dificil")
++ALCANCES = ("todas", "mias", "publicas")
++OBLIGATORIOS = (
++    "nombre", "latitud_inicio", "longitud_inicio", "latitud_fin", "longitud_fin",
++    "distancia_m", "dificultad",
++)
++MAX_RUTAS = 200
++
++
++def error(mensaje, codigo=400):
++    return jsonify(error=mensaje), codigo
++
++
++# --- Validación -------------------------------------------------------------
++
++def numero(valor):
++    """Número finito. Los booleanos no cuentan como número."""
++    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
++        return None
++    try:
++        valor = float(valor)
++    except OverflowError:
++        return None
++    return valor if math.isfinite(valor) else None
++
++
++def entero(valor, minimo, maximo):
++    n = numero(valor)
++    if n is None or not n.is_integer() or not minimo <= n <= maximo:
++        return None
++    return int(n)
++
++
++def texto(valor, minimo, maximo):
++    if not isinstance(valor, str) or "\x00" in valor:
++        return None
++    valor = valor.strip()
++    return valor if minimo <= len(valor) <= maximo else None
++
++
++def leer(body, completo):
++    """Valida el JSON recibido y devuelve ``(datos, errores)``.
++
++    Solo pasan los campos editables (lista blanca). Con ``completo=True`` (alta) se exigen
++    los obligatorios; si no (edición) solo se cambian los campos enviados.
++    """
++    datos, errores = {}, []
++    if completo:
++        faltan = [campo for campo in OBLIGATORIOS if campo not in body]
++        if faltan:
++            return {}, ["Faltan campos obligatorios: " + ", ".join(faltan) + "."]
++
++    if "nombre" in body:
++        nombre = texto(body["nombre"], 2, 120)
++        if nombre is None:
++            errores.append("El nombre debe tener entre 2 y 120 caracteres.")
++        else:
++            datos["nombre"] = nombre
++
++    if "descripcion" in body:
++        if body["descripcion"] is None:
++            datos["descripcion"] = None
++        else:
++            descripcion = texto(body["descripcion"], 0, 1000)
++            if descripcion is None:
++                errores.append("La descripción admite hasta 1000 caracteres.")
++            else:
++                datos["descripcion"] = descripcion or None
++
++    for punto in ("inicio", "fin"):
++        clave_lat, clave_lng = "latitud_" + punto, "longitud_" + punto
++        if clave_lat not in body and clave_lng not in body:
++            continue
++        if clave_lat not in body or clave_lng not in body:
++            errores.append("Envía la latitud y la longitud del punto de %s juntas." % punto)
++            continue
++        lat, lng = numero(body[clave_lat]), numero(body[clave_lng])
++        if lat is None or lng is None or not -90 <= lat <= 90 or not -180 <= lng <= 180:
++            errores.append(
++                "Revisa el punto de %s: la latitud va de -90 a 90 y la longitud de -180 a 180." % punto
++            )
++        else:
++            datos["ubicacion_" + punto] = {"type": "Point", "coordinates": [round(lng, 6), round(lat, 6)]}
++
++    if "distancia_m" in body:
++        distancia = numero(body["distancia_m"])
++        distancia = round(distancia, 2) if distancia is not None else None
++        if distancia is None or not 0.01 <= distancia <= 1_000_000:
++            errores.append("La distancia debe estar entre 0.01 m y 1,000 km.")
++        else:
++            datos["distancia_m"] = distancia
++
++    if "duracion_estimada_min" in body:
++        if body["duracion_estimada_min"] is None:
++            datos["duracion_estimada_min"] = None
++        else:
++            minutos = entero(body["duracion_estimada_min"], 1, 100_000)
++            if minutos is None:
++                errores.append("La duración estimada debe ser un número entero de minutos (1 o más).")
++            else:
++                datos["duracion_estimada_min"] = minutos
++
++    if "dificultad" in body:
++        if body["dificultad"] not in DIFICULTADES:
++            errores.append("La dificultad debe ser facil, media o dificil.")
++        else:
++            datos["dificultad"] = body["dificultad"]
++
++    for campo in ("publica", "activa"):
++        if campo in body:
++            if not isinstance(body[campo], bool):
++                errores.append("%s debe ser verdadero o falso." % campo)
++            else:
++                datos[campo] = body[campo]
++
++    return datos, errores
++
++
++# --- Acceso a datos ---------------------------------------------------------
++
++def usuario_id():
++    return g.usuario["usuario_id"]
++
++
++def visibles():
++    """Rutas que puede ver la persona en sesión: las suyas y las públicas activas de otras."""
++    return {"$or": [{"creada_por": usuario_id()}, {"publica": True, "activa": True}]}
++
++
++def buscar(ruta_id):
++    """Ruta visible con ese id, o None si no existe, el id no es válido o no puede verla."""
++    try:
++        oid = ObjectId(ruta_id)
++    except (InvalidId, TypeError):
++        return None
++    return mongo().rutas.find_one({"_id": oid, **visibles()})
++
++
++def serializar(doc):
++    def coordenadas(clave):
++        try:
++            lng, lat = doc[clave]["coordinates"]
++            return lat, lng
++        except (KeyError, TypeError, ValueError):
++            return None, None
++
++    lat_ini, lng_ini = coordenadas("ubicacion_inicio")
++    lat_fin, lng_fin = coordenadas("ubicacion_fin")
++    puntajes = [
++        c["puntuacion"] for c in doc.get("calificaciones") or []
++        if isinstance(c, dict) and isinstance(c.get("puntuacion"), (int, float))
++    ]
++    creada = doc.get("creada_en")
++    if isinstance(creada, datetime):
++        if creada.tzinfo is None:  # PyMongo devuelve fechas UTC sin zona
++            creada = creada.replace(tzinfo=timezone.utc)
++        creada = creada.isoformat()
++    else:
++        creada = None
++    return {
++        "id": str(doc["_id"]),
++        "nombre": doc.get("nombre"),
++        "descripcion": doc.get("descripcion"),
++        "latitud_inicio": lat_ini,
++        "longitud_inicio": lng_ini,
++        "latitud_fin": lat_fin,
++        "longitud_fin": lng_fin,
++        "distancia_m": doc.get("distancia_m"),
++        "duracion_estimada_min": doc.get("duracion_estimada_min"),
++        "dificultad": doc.get("dificultad"),
++        "publica": bool(doc.get("publica")),
++        "activa": bool(doc.get("activa")),
++        "creada_en": creada,
++        "es_mia": doc.get("creada_por") == usuario_id(),
++        "num_calificaciones": len(puntajes),
++        "calificacion_promedio": round(sum(puntajes) / len(puntajes), 1) if puntajes else None,
++    }
++
++
++def ruta_propia(ruta_id):
++    """Devuelve ``(doc, None)`` si es suya o ``(None, respuesta_de_error)`` si no puede tocarla."""
++    doc = buscar(ruta_id)
++    if doc is None:
++        return None, error("No se encontró la ruta.", 404)
++    if doc.get("creada_por") != usuario_id():
++        return None, error("Solo puedes modificar tus propias rutas.", 403)
++    return doc, None
++
++
++# --- Operaciones ------------------------------------------------------------
++
++@rutas.get("")
++def listar():
++    alcance = request.args.get("alcance", "todas")
++    if alcance not in ALCANCES:
++        return error("El alcance debe ser todas, mias o publicas.")
++    filtro = {
++        "todas": visibles(),
++        "mias": {"creada_por": usuario_id()},
++        "publicas": {"publica": True, "activa": True},
++    }[alcance]
++    docs = mongo().rutas.find(filtro).sort("creada_en", -1).limit(MAX_RUTAS)
++    return jsonify(rutas=[serializar(doc) for doc in docs])
++
++
++@rutas.get("/<ruta_id>")
++def ver(ruta_id):
++    doc = buscar(ruta_id)
++    if doc is None:
++        return error("No se encontró la ruta.", 404)
++    return jsonify(ruta=serializar(doc))
++
++
++@rutas.post("")
++def crear():
++    datos, errores = leer(json_fields(), completo=True)
++    if errores:
++        return error(" ".join(errores))
++    doc = {
++        "descripcion": None,
++        "duracion_estimada_min": None,
++        "publica": False,
++        "activa": True,
++        **datos,
++        # Estos campos nunca vienen del cliente.
++        "creada_por": usuario_id(),
++        "creada_en": datetime.now(timezone.utc),
++        "tramos_secuencia": [],
++        "puntos_interes_secuencia": [],
++        "calificaciones": [],
++    }
++    mongo().rutas.insert_one(doc)  # agrega doc["_id"]
++    return jsonify(ruta=serializar(doc)), 201
++
++
++@rutas.route("/<ruta_id>", methods=["PUT", "PATCH"])
++def editar(ruta_id):
++    doc, fallo = ruta_propia(ruta_id)
++    if fallo:
++        return fallo
++    datos, errores = leer(json_fields(), completo=False)
++    if errores:
++        return error(" ".join(errores))
++    if not datos:
++        return error("No se envió ningún campo para modificar.")
++    # El filtro repite creada_por: aunque la ruta cambie de dueña entre la lectura y la escritura,
++    # nadie modifica una ruta ajena.
++    actualizada = mongo().rutas.find_one_and_update(
++        {"_id": doc["_id"], "creada_por": usuario_id()},
++        {"$set": datos},
++        return_document=ReturnDocument.AFTER,
++    )
++    if actualizada is None:
++        return error("No se encontró la ruta.", 404)
++    return jsonify(ruta=serializar(actualizada))
++
++
++@rutas.delete("/<ruta_id>")
++def borrar(ruta_id):
++    doc, fallo = ruta_propia(ruta_id)
++    if fallo:
++        return fallo
++    db = mongo()
++    # Otras colecciones guardan el _id de la ruta. Se limpian antes de borrarla para no dejar
++    # referencias rotas: sin ruta, los favoritos no tienen sentido; los recorridos se conservan
++    # como recorridos libres y las notificaciones se conservan sin enlace.
++    db.rutas_favoritas.delete_many({"ruta_id": doc["_id"]})
++    db.recorridos.update_many({"ruta_id": doc["_id"]}, {"$set": {"ruta_id": None}})
++    db.notificaciones.update_many(
++        {"tipo": "ruta", "referencia_mongo_id": doc["_id"]}, {"$set": {"referencia_mongo_id": None}}
++    )
++    if db.rutas.delete_one({"_id": doc["_id"], "creada_por": usuario_id()}).deleted_count == 0:
++        return error("No se encontró la ruta.", 404)
++    return current_app.response_class(status=204)
++
++
++@rutas.errorhandler(PyMongoError)
++def mongo_no_disponible(excepcion):
++    current_app.logger.exception("Error de MongoDB en /api/rutas")
++    return error("No se pudo acceder a MongoDB. Intenta de nuevo en unos minutos.", 503)
+diff --git a/backend/tests/__init__.py b/backend/tests/__init__.py
+new file mode 100644
+index 0000000..1f7e584
+--- /dev/null
++++ b/backend/tests/__init__.py
+@@ -0,0 +1 @@
++"""Pruebas del backend (python -m unittest discover -s backend/tests -t .)."""
+diff --git a/backend/tests/fake_mongo.py b/backend/tests/fake_mongo.py
+new file mode 100644
+index 0000000..540dc66
+--- /dev/null
++++ b/backend/tests/fake_mongo.py
+@@ -0,0 +1,95 @@
++"""MongoDB mínimo en memoria, solo para las pruebas (no necesita servidor).
++
++Implementa lo que usan los módulos del backend: find/find_one con igualdad y $or,
++insert_one, find_one_and_update, update_many, delete_one y delete_many con $set.
++"""
++import copy
++from types import SimpleNamespace
++
++from bson import ObjectId
++from pymongo import ReturnDocument
++
++
++def coincide(doc, filtro):
++    for clave, esperado in filtro.items():
++        if clave == "$or":
++            if not any(coincide(doc, opcion) for opcion in esperado):
++                return False
++        elif doc.get(clave) != esperado:
++            return False
++    return True
++
++
++class Cursor:
++    def __init__(self, docs):
++        self.docs = docs
++
++    def sort(self, clave, direccion=1):
++        self.docs.sort(key=lambda doc: (doc.get(clave) is None, doc.get(clave)), reverse=direccion < 0)
++        return self
++
++    def limit(self, cantidad):
++        self.docs = self.docs[:cantidad]
++        return self
++
++    def __iter__(self):
++        return iter(self.docs)
++
++
++class Coleccion:
++    def __init__(self):
++        self.docs = []
++
++    def insert_one(self, doc):
++        doc.setdefault("_id", ObjectId())  # igual que PyMongo: agrega _id al documento recibido
++        self.docs.append(copy.deepcopy(doc))
++        return SimpleNamespace(inserted_id=doc["_id"])
++
++    def find(self, filtro=None):
++        return Cursor([copy.deepcopy(d) for d in self.docs if coincide(d, filtro or {})])
++
++    def find_one(self, filtro=None):
++        for doc in self.docs:
++            if coincide(doc, filtro or {}):
++                return copy.deepcopy(doc)
++        return None
++
++    def find_one_and_update(self, filtro, cambios, return_document=ReturnDocument.BEFORE):
++        for doc in self.docs:
++            if coincide(doc, filtro):
++                antes = copy.deepcopy(doc)
++                doc.update(copy.deepcopy(cambios["$set"]))
++                return copy.deepcopy(doc) if return_document == ReturnDocument.AFTER else antes
++        return None
++
++    def update_many(self, filtro, cambios):
++        modificados = 0
++        for doc in self.docs:
++            if coincide(doc, filtro):
++                doc.update(copy.deepcopy(cambios["$set"]))
++                modificados += 1
++        return SimpleNamespace(matched_count=modificados, modified_count=modificados)
++
++    def delete_many(self, filtro):
++        antes = len(self.docs)
++        self.docs = [d for d in self.docs if not coincide(d, filtro)]
++        return SimpleNamespace(deleted_count=antes - len(self.docs))
++
++    def delete_one(self, filtro):
++        for i, doc in enumerate(self.docs):
++            if coincide(doc, filtro):
++                del self.docs[i]
++                return SimpleNamespace(deleted_count=1)
++        return SimpleNamespace(deleted_count=0)
++
++
++class FakeDb:
++    """Como un objeto Database de PyMongo: cada atributo es una colección."""
++
++    def __init__(self):
++        self._colecciones = {}
++
++    def __getattr__(self, nombre):
++        if nombre.startswith("_"):
++            raise AttributeError(nombre)
++        return self._colecciones.setdefault(nombre, Coleccion())
+diff --git a/backend/tests/test_rutas.py b/backend/tests/test_rutas.py
+new file mode 100644
+index 0000000..7177bcb
+--- /dev/null
++++ b/backend/tests/test_rutas.py
+@@ -0,0 +1,249 @@
++"""Pruebas del CRUD de rutas (backend/routes/rutas.py) con MongoDB simulado en memoria."""
++import unittest
++from datetime import datetime, timedelta, timezone
++from unittest import mock
++
++from bson import ObjectId
++from flask import Flask, g
++from pymongo.errors import ServerSelectionTimeoutError
++
++import backend.routes.rutas as modulo
++from backend.tests.fake_mongo import FakeDb
++
++YO, OTRA = 7, 9
++VALIDA = {
++    "nombre": "Americana a Moderna",
++    "descripcion": "Paseo tranquilo por Chapultepec",
++    "latitud_inicio": 20.6742, "longitud_inicio": -103.3866,
++    "latitud_fin": 20.658, "longitud_fin": -103.384,
++    "distancia_m": 2500.5, "duracion_estimada_min": 20,
++    "dificultad": "facil", "publica": True,
++}
++AHORA = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
++
++
++def punto(lng, lat):
++    return {"type": "Point", "coordinates": [lng, lat]}
++
++
++class PruebaRutas(unittest.TestCase):
++    def setUp(self):
++        self.db = FakeDb()
++        self.usuario = {"usuario_id": YO, "alias": "ana_bici"}
++
++        def sesion():  # sustituye a backend.auth.current_user (que consulta PostgreSQL)
++            g.usuario = self.usuario
++            return self.usuario
++
++        for destino, nuevo in (("backend.auth.current_user", sesion), ("backend.routes.rutas.mongo", lambda: self.db)):
++            parche = mock.patch(destino, nuevo)
++            parche.start()
++            self.addCleanup(parche.stop)
++        app = Flask(__name__)
++        app.register_blueprint(modulo.rutas, url_prefix="/api/rutas")
++        self.cliente = app.test_client()
++
++    # utilidades
++    def sembrar(self, dueno=YO, nombre="Ruta", publica=False, activa=True, dias=0, **extra):
++        doc = {
++            "creada_por": dueno, "nombre": nombre, "descripcion": None,
++            "ubicacion_inicio": punto(-103.38, 20.67), "ubicacion_fin": punto(-103.37, 20.66),
++            "distancia_m": 1000, "duracion_estimada_min": None, "dificultad": "media",
++            "publica": publica, "activa": activa, "creada_en": AHORA - timedelta(days=dias),
++            "tramos_secuencia": [], "puntos_interes_secuencia": [], "calificaciones": [],
++        }
++        doc.update(extra)
++        self.db.rutas.insert_one(doc)
++        return str(doc["_id"])
++
++    def guardada(self, ruta_id):
++        return self.db.rutas.find_one({"_id": ObjectId(ruta_id)})
++
++    # sesión
++    def test_requiere_sesion(self):
++        with mock.patch("backend.auth.current_user", lambda: g.__setattr__("usuario", None)):
++            self.assertEqual(self.cliente.get("/api/rutas").status_code, 401)
++            self.assertEqual(self.cliente.post("/api/rutas", json=VALIDA).status_code, 401)
++        self.assertEqual(len(self.db.rutas.docs), 0)
++
++    # alta
++    def test_crear_guarda_el_documento_como_pide_el_esquema(self):
++        respuesta = self.cliente.post("/api/rutas", json=VALIDA)
++        self.assertEqual(respuesta.status_code, 201)
++        ruta = respuesta.get_json()["ruta"]
++        self.assertTrue(ruta["es_mia"])
++        doc = self.guardada(ruta["id"])
++        self.assertEqual(doc["creada_por"], YO)
++        self.assertEqual(doc["ubicacion_inicio"], punto(-103.3866, 20.6742))  # [longitud, latitud]
++        self.assertEqual(doc["ubicacion_fin"], punto(-103.384, 20.658))
++        self.assertEqual((doc["activa"], doc["publica"]), (True, True))
++        self.assertEqual((doc["tramos_secuencia"], doc["puntos_interes_secuencia"], doc["calificaciones"]), ([], [], []))
++        self.assertIsInstance(doc["creada_en"], datetime)
++
++    def test_crear_aplica_valores_por_omision(self):
++        minimo = {k: VALIDA[k] for k in ("nombre", "latitud_inicio", "longitud_inicio", "latitud_fin", "longitud_fin", "distancia_m", "dificultad")}
++        ruta = self.cliente.post("/api/rutas", json=minimo).get_json()["ruta"]
++        doc = self.guardada(ruta["id"])
++        self.assertEqual((doc["publica"], doc["activa"], doc["descripcion"], doc["duracion_estimada_min"]), (False, True, None, None))
++
++    def test_crear_ignora_campos_que_no_son_editables(self):
++        cuerpo = dict(VALIDA, creada_por=OTRA, calificaciones=[{"usuario_id": 1, "puntuacion": 5}],
++                      tramos_secuencia=[{"tramo_id": "x", "orden": 1}], creada_en="2000-01-01")
++        ruta = self.cliente.post("/api/rutas", json=cuerpo).get_json()["ruta"]
++        doc = self.guardada(ruta["id"])
++        self.assertEqual(doc["creada_por"], YO)
++        self.assertEqual((doc["calificaciones"], doc["tramos_secuencia"]), ([], []))
++        self.assertIsInstance(doc["creada_en"], datetime)
++
++    def test_crear_rechaza_datos_invalidos(self):
++        casos = [
++            {"nombre": "a"}, {"nombre": "  x "}, {"nombre": 5}, {"nombre": "a" * 121},
++            {"descripcion": 123}, {"descripcion": "d" * 1001},
++            {"latitud_inicio": 91}, {"longitud_fin": 181}, {"latitud_fin": "20"}, {"latitud_inicio": True},
++            {"latitud_inicio": float("nan")},
++            {"distancia_m": 0}, {"distancia_m": -1}, {"distancia_m": 0.004}, {"distancia_m": 2_000_000},
++            {"distancia_m": "10"}, {"distancia_m": float("inf")},
++            {"dificultad": "extrema"}, {"dificultad": None},
++            {"duracion_estimada_min": 0}, {"duracion_estimada_min": 1.5}, {"duracion_estimada_min": "10"},
++            {"publica": "si"}, {"activa": 1},
++        ]
++        for cambio in casos:
++            with self.subTest(cambio=cambio):
++                respuesta = self.cliente.post("/api/rutas", json=dict(VALIDA, **cambio))
++                self.assertEqual(respuesta.status_code, 400)
++                self.assertIn("error", respuesta.get_json())
++        self.assertEqual(len(self.db.rutas.docs), 0)
++
++    def test_crear_pide_los_campos_obligatorios(self):
++        respuesta = self.cliente.post("/api/rutas", json={"nombre": "Solo nombre"})
++        self.assertEqual(respuesta.status_code, 400)
++        self.assertIn("latitud_inicio", respuesta.get_json()["error"])
++        self.assertEqual(self.cliente.post("/api/rutas", data="no es json").status_code, 400)
++
++    # lectura
++    def test_listar_solo_muestra_lo_que_puede_ver(self):
++        propia_privada = self.sembrar(nombre="mía privada", dias=1)
++        propia_inactiva = self.sembrar(nombre="mía inactiva", activa=False, dias=2)
++        ajena_publica = self.sembrar(dueno=OTRA, nombre="ajena pública", publica=True, dias=0)
++        self.sembrar(dueno=OTRA, nombre="ajena privada")
++        self.sembrar(dueno=OTRA, nombre="ajena pública inactiva", publica=True, activa=False)
++        ids = lambda alcance: [r["id"] for r in self.cliente.get("/api/rutas?alcance=" + alcance).get_json()["rutas"]]
++        self.assertEqual(ids("todas"), [ajena_publica, propia_privada, propia_inactiva])  # más reciente primero
++        self.assertEqual(ids("mias"), [propia_privada, propia_inactiva])
++        self.assertEqual(ids("publicas"), [ajena_publica])
++        self.assertEqual([r["id"] for r in self.cliente.get("/api/rutas").get_json()["rutas"]], ids("todas"))
++
++    def test_listar_rechaza_alcance_desconocido(self):
++        self.assertEqual(self.cliente.get("/api/rutas?alcance=todo").status_code, 400)
++
++    def test_serializar_entrega_coordenadas_fechas_y_calificacion(self):
++        ruta_id = self.sembrar(
++            publica=True, calificaciones=[{"usuario_id": 1, "puntuacion": 5}, {"usuario_id": 2, "puntuacion": 4}]
++        )
++        ruta = self.cliente.get("/api/rutas/" + ruta_id).get_json()["ruta"]
++        self.assertEqual((ruta["latitud_inicio"], ruta["longitud_inicio"]), (20.67, -103.38))
++        self.assertEqual((ruta["calificacion_promedio"], ruta["num_calificaciones"]), (4.5, 2))
++        self.assertEqual(ruta["creada_en"], "2026-12-01T12:00:00+00:00")
++        self.assertNotIn("creada_por", ruta)
++        self.assertEqual(self.cliente.get("/api/rutas/" + self.sembrar()).get_json()["ruta"]["calificacion_promedio"], None)
++
++    def test_las_fechas_sin_zona_de_pymongo_se_entregan_como_utc(self):
++        # PyMongo devuelve datetime sin zona (UTC); sin sufijo, JavaScript las leería como hora local.
++        ruta_id = self.sembrar(creada_en=datetime(2026, 12, 1, 12, 0))
++        self.assertEqual(self.cliente.get("/api/rutas/" + ruta_id).get_json()["ruta"]["creada_en"], "2026-12-01T12:00:00+00:00")
++
++    def test_ver_respeta_la_visibilidad(self):
++        self.assertEqual(self.cliente.get("/api/rutas/" + self.sembrar()).status_code, 200)
++        publica_ajena = self.sembrar(dueno=OTRA, publica=True)
++        self.assertEqual(self.cliente.get("/api/rutas/" + publica_ajena).get_json()["ruta"]["es_mia"], False)
++        for oculta in (self.sembrar(dueno=OTRA), self.sembrar(dueno=OTRA, publica=True, activa=False),
++                       "no-es-un-id", "0" * 24, "a" * 12):
++            with self.subTest(id=oculta):
++                self.assertEqual(self.cliente.get("/api/rutas/" + oculta).status_code, 404)
++
++    # edición
++    def test_editar_cambia_solo_lo_enviado(self):
++        ruta_id = self.sembrar(publica=True, calificaciones=[{"usuario_id": 1, "puntuacion": 5, "creada_en": AHORA}])
++        for metodo in (self.cliente.put, self.cliente.patch):
++            respuesta = metodo("/api/rutas/" + ruta_id, json={"nombre": " Nuevo nombre ", "publica": False, "dificultad": "dificil"})
++            self.assertEqual(respuesta.status_code, 200)
++        doc = self.guardada(ruta_id)
++        self.assertEqual((doc["nombre"], doc["publica"], doc["dificultad"]), ("Nuevo nombre", False, "dificil"))
++        self.assertEqual((doc["distancia_m"], doc["activa"]), (1000, True))
++        self.assertEqual(len(doc["calificaciones"]), 1)  # las calificaciones de otras personas no se tocan
++
++    def test_editar_ubicacion_y_limpiar_opcionales(self):
++        ruta_id = self.sembrar(descripcion="vieja", duracion_estimada_min=30)
++        cambio = {"latitud_fin": 20.5, "longitud_fin": -103.5, "descripcion": "", "duracion_estimada_min": None, "distancia_m": 99.999}
++        self.assertEqual(self.cliente.put("/api/rutas/" + ruta_id, json=cambio).status_code, 200)
++        doc = self.guardada(ruta_id)
++        self.assertEqual(doc["ubicacion_fin"], punto(-103.5, 20.5))
++        self.assertEqual((doc["descripcion"], doc["duracion_estimada_min"], doc["distancia_m"]), (None, None, 100.0))
++
++    def test_editar_no_permite_cambiar_el_dueno_ni_el_resto_del_documento(self):
++        ruta_id = self.sembrar()
++        self.cliente.put("/api/rutas/" + ruta_id, json={"nombre": "Ok", "creada_por": OTRA, "calificaciones": [], "_id": "x"})
++        doc = self.guardada(ruta_id)
++        self.assertEqual((doc["creada_por"], doc["nombre"]), (YO, "Ok"))
++
++    def test_editar_valida_antes_de_guardar(self):
++        ruta_id = self.sembrar(nombre="Original")
++        for cambio in ({}, {"latitud_inicio": 20.1}, {"longitud_fin": 10}, {"nombre": "x"}, {"dificultad": "?"}, {"desconocido": 1}):
++            with self.subTest(cambio=cambio):
++                self.assertEqual(self.cliente.put("/api/rutas/" + ruta_id, json=cambio).status_code, 400)
++        self.assertEqual(self.guardada(ruta_id)["nombre"], "Original")
++
++    def test_editar_ruta_ajena(self):
++        publica = self.sembrar(dueno=OTRA, nombre="Ajena", publica=True)
++        privada = self.sembrar(dueno=OTRA, nombre="Secreta")
++        self.assertEqual(self.cliente.put("/api/rutas/" + publica, json={"nombre": "Mía ahora"}).status_code, 403)
++        self.assertEqual(self.cliente.put("/api/rutas/" + privada, json={"nombre": "Mía ahora"}).status_code, 404)
++        self.assertEqual(self.cliente.put("/api/rutas/xyz", json={"nombre": "Mía ahora"}).status_code, 404)
++        self.assertEqual((self.guardada(publica)["nombre"], self.guardada(privada)["nombre"]), ("Ajena", "Secreta"))
++
++    # borrado
++    def test_borrar_quita_la_ruta_y_limpia_referencias(self):
++        ruta_id, otra_id = self.sembrar(publica=True), self.sembrar(publica=True)
++        oid, otro = ObjectId(ruta_id), ObjectId(otra_id)
++        self.db.rutas_favoritas.insert_one({"usuario_id": 1, "ruta_id": oid})
++        self.db.rutas_favoritas.insert_one({"usuario_id": 2, "ruta_id": oid})
++        self.db.rutas_favoritas.insert_one({"usuario_id": 1, "ruta_id": otro})
++        self.db.recorridos.insert_one({"usuario_id": 2, "ruta_id": oid, "estado": "completado"})
++        self.db.recorridos.insert_one({"usuario_id": 2, "ruta_id": otro, "estado": "completado"})
++        self.db.notificaciones.insert_one({"usuario_id": 2, "tipo": "ruta", "referencia_mongo_id": oid})
++        self.db.notificaciones.insert_one({"usuario_id": 2, "tipo": "incidencia", "referencia_mongo_id": oid})
++
++        respuesta = self.cliente.delete("/api/rutas/" + ruta_id)
++        self.assertEqual(respuesta.status_code, 204)
++        self.assertIsNone(self.guardada(ruta_id))
++        self.assertIsNotNone(self.guardada(otra_id))
++        self.assertEqual([f["ruta_id"] for f in self.db.rutas_favoritas.docs], [otro])
++        self.assertEqual(sorted(str(r["ruta_id"]) for r in self.db.recorridos.docs if r["ruta_id"]), [otra_id])
++        self.assertEqual(len(self.db.recorridos.docs), 2)  # los recorridos se conservan
++        self.assertEqual([n["referencia_mongo_id"] for n in self.db.notificaciones.docs], [None, oid])
++        self.assertEqual(self.cliente.get("/api/rutas/" + ruta_id).status_code, 404)
++
++    def test_borrar_ruta_ajena_o_inexistente(self):
++        publica = self.sembrar(dueno=OTRA, publica=True)
++        privada = self.sembrar(dueno=OTRA)
++        self.db.rutas_favoritas.insert_one({"usuario_id": 1, "ruta_id": ObjectId(publica)})
++        self.assertEqual(self.cliente.delete("/api/rutas/" + publica).status_code, 403)
++        self.assertEqual(self.cliente.delete("/api/rutas/" + privada).status_code, 404)
++        self.assertEqual(self.cliente.delete("/api/rutas/" + "0" * 24).status_code, 404)
++        self.assertEqual(len(self.db.rutas.docs), 2)
++        self.assertEqual(len(self.db.rutas_favoritas.docs), 1)  # sin tocar nada si no es suya
++
++    # errores de infraestructura
++    def test_mongo_caido_responde_503(self):
++        class Roto:
++            def __getattr__(self, _nombre):
++                raise ServerSelectionTimeoutError("sin servidor")
++
++        with mock.patch("backend.routes.rutas.mongo", lambda: Roto()), self.assertLogs(level="ERROR"):
++            for respuesta in (self.cliente.get("/api/rutas"), self.cliente.post("/api/rutas", json=VALIDA)):
++                self.assertEqual(respuesta.status_code, 503)
++                self.assertIn("MongoDB", respuesta.get_json()["error"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/frontend/assets/rutas.js b/frontend/assets/rutas.js
+new file mode 100644
+index 0000000..2b85e61
+--- /dev/null
++++ b/frontend/assets/rutas.js
+@@ -0,0 +1,265 @@
++import { api } from "./api.js";
++
++const $ = selector => document.querySelector(selector);
++const lista = $("#lista");
++const vacio = $("#vacio");
++const estadoPagina = $("#rutas-status");
++const dialogoRuta = $("#dialogo-ruta");
++const formRuta = $("#form-ruta");
++const estadoForm = $("#form-status");
++const dialogoBorrar = $("#dialogo-borrar");
++const formBorrar = $("#form-borrar");
++const estadoBorrar = $("#borrar-status");
++const botonesFiltro = document.querySelectorAll("[data-filtro]");
++
++const DIFICULTAD = { facil: "Fácil", media: "Media", dificil: "Difícil" };
++const estado = { rutas: [], filtro: "todas", busqueda: "", editando: null, borrando: null };
++
++function mostrar(elemento, mensaje = "", tipo = "error") {
++    elemento.textContent = mensaje;
++    if (mensaje) elemento.dataset.kind = tipo;
++    else delete elemento.dataset.kind;
++}
++
++function mensajeDe(error) {
++    return error.status ? error.message : "No se pudo conectar con el servidor. Revisa tu conexión.";
++}
++
++function sesionVencida(error) {
++    if (error.status !== 401) return false;
++    location.replace("/login");
++    return true;
++}
++
++/* El contenido siempre entra con textContent: ningún dato del servidor se interpreta como HTML. */
++function nodo(etiqueta, clase, texto, ...hijos) {
++    const elemento = document.createElement(etiqueta);
++    if (clase) elemento.className = clase;
++    if (texto !== null && texto !== undefined) elemento.textContent = texto;
++    elemento.append(...hijos);
++    return elemento;
++}
++
++function formatoDistancia(metros) {
++    if (metros === null || metros === undefined) return "—";
++    if (metros < 1000) return `${Math.round(metros)} m`;
++    return `${(metros / 1000).toLocaleString("es-MX", { maximumFractionDigits: 2 })} km`;
++}
++
++function formatoDuracion(minutos) {
++    if (minutos === null || minutos === undefined) return "—";
++    if (minutos < 60) return `${minutos} min`;
++    const horas = Math.floor(minutos / 60);
++    const resto = minutos % 60;
++    return resto ? `${horas} h ${resto} min` : `${horas} h`;
++}
++
++const coordenada = (lat, lng) => lat === null || lng === null ? "—" : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
++
++function dato(titulo, valor) {
++    return nodo("div", null, null, nodo("dt", null, titulo), nodo("dd", null, valor));
++}
++
++function boton(texto, accion, clase, nombreRuta) {
++    const elemento = nodo("button", clase, texto);
++    elemento.type = "button";
++    elemento.dataset.accion = accion;
++    elemento.setAttribute("aria-label", `${texto} ${nombreRuta}`);
++    return elemento;
++}
++
++function tarjeta(ruta) {
++    const etiquetas = nodo("p", "route-tags", null,
++        nodo("span", "badge", ruta.publica ? "Pública" : "Privada"));
++    if (ruta.es_mia) etiquetas.append(nodo("span", "badge mine", "Mía"));
++    if (!ruta.activa) etiquetas.append(nodo("span", "badge off", "Inactiva"));
++
++    const calificacion = ruta.calificacion_promedio === null
++        ? "—"
++        : `${ruta.calificacion_promedio.toLocaleString("es-MX")} ★ (${ruta.num_calificaciones})`;
++
++    const articulo = nodo("article", "card route-card", null,
++        nodo("div", "route-head", null,
++            nodo("h2", null, ruta.nombre),
++            nodo("span", `badge dif-${ruta.dificultad}`, DIFICULTAD[ruta.dificultad] || ruta.dificultad)),
++        etiquetas,
++        nodo("p", ruta.descripcion ? "route-desc" : "route-desc none", ruta.descripcion || "Sin descripción"),
++        nodo("dl", "route-meta", null,
++            dato("Distancia", formatoDistancia(ruta.distancia_m)),
++            dato("Duración", formatoDuracion(ruta.duracion_estimada_min)),
++            dato("Calificación", calificacion)),
++        nodo("p", "route-coords", `Inicio ${coordenada(ruta.latitud_inicio, ruta.longitud_inicio)} → Fin ${coordenada(ruta.latitud_fin, ruta.longitud_fin)}`));
++    articulo.dataset.id = ruta.id;
++    if (ruta.es_mia) {
++        articulo.append(nodo("div", "actions-row", null,
++            boton("Editar", "editar", "secondary", ruta.nombre),
++            boton("Borrar", "borrar", "secondary danger-outline", ruta.nombre)));
++    }
++    return articulo;
++}
++
++function rutasVisibles() {
++    const texto = estado.busqueda.trim().toLowerCase();
++    return estado.rutas.filter(ruta => {
++        if (estado.filtro === "mias" && !ruta.es_mia) return false;
++        if (estado.filtro === "publicas" && !(ruta.publica && ruta.activa)) return false;
++        return !texto || `${ruta.nombre} ${ruta.descripcion || ""}`.toLowerCase().includes(texto);
++    });
++}
++
++function pintar() {
++    const visibles = rutasVisibles();
++    lista.replaceChildren(...visibles.map(tarjeta));
++    lista.setAttribute("aria-busy", "false");
++    vacio.hidden = visibles.length > 0;
++    vacio.textContent = estado.rutas.length === 0
++        ? "Aún no hay rutas. Crea la primera con «Nueva ruta»."
++        : "Ninguna ruta coincide con el filtro o la búsqueda.";
++}
++
++async function cargar() {
++    try {
++        estado.rutas = (await api("/api/rutas")).rutas;
++        mostrar(estadoPagina);
++        pintar();
++    } catch (error) {
++        if (sesionVencida(error)) return;
++        lista.setAttribute("aria-busy", "false");
++        mostrar(estadoPagina, mensajeDe(error));
++    }
++}
++
++/* Crear y editar */
++function abrirFormulario(ruta) {
++    estado.editando = ruta || null;
++    formRuta.reset();
++    mostrar(estadoForm);
++    $("#titulo-ruta").textContent = ruta ? "Editar ruta" : "Nueva ruta";
++    if (ruta) {
++        const campos = formRuta.elements;
++        campos.nombre.value = ruta.nombre ?? "";
++        campos.descripcion.value = ruta.descripcion ?? "";
++        for (const campo of ["latitud_inicio", "longitud_inicio", "latitud_fin", "longitud_fin"]) {
++            campos[campo].value = ruta[campo] ?? "";
++        }
++        campos.distancia_km.value = ruta.distancia_m === null ? "" : String(Number((ruta.distancia_m / 1000).toFixed(5)));
++        campos.duracion_estimada_min.value = ruta.duracion_estimada_min ?? "";
++        campos.dificultad.value = ruta.dificultad;
++        campos.publica.checked = ruta.publica;
++        campos.activa.checked = ruta.activa;
++    }
++    dialogoRuta.showModal();
++}
++
++function leerFormulario() {
++    const campos = formRuta.elements;
++    const numero = campo => campos[campo].value === "" ? null : Number(campos[campo].value);
++    const km = numero("distancia_km");
++    return {
++        nombre: campos.nombre.value.trim(),
++        descripcion: campos.descripcion.value.trim() || null,
++        latitud_inicio: numero("latitud_inicio"),
++        longitud_inicio: numero("longitud_inicio"),
++        latitud_fin: numero("latitud_fin"),
++        longitud_fin: numero("longitud_fin"),
++        distancia_m: km === null ? null : Math.round(km * 1000 * 100) / 100,
++        duracion_estimada_min: numero("duracion_estimada_min"),
++        dificultad: campos.dificultad.value,
++        publica: campos.publica.checked,
++        activa: campos.activa.checked
++    };
++}
++
++formRuta.addEventListener("submit", async evento => {
++    evento.preventDefault();
++    const guardar = $("#guardar-ruta");
++    const edicion = estado.editando;
++    guardar.disabled = true;
++    mostrar(estadoForm);
++    try {
++        const { ruta } = await api(edicion ? `/api/rutas/${edicion.id}` : "/api/rutas", {
++            method: edicion ? "PUT" : "POST",
++            data: leerFormulario()
++        });
++        estado.rutas = edicion
++            ? estado.rutas.map(actual => actual.id === ruta.id ? ruta : actual)
++            : [ruta, ...estado.rutas];
++        dialogoRuta.close();
++        pintar();
++        mostrar(estadoPagina, edicion ? "Ruta actualizada." : "Ruta creada.", "success");
++    } catch (error) {
++        if (sesionVencida(error)) return;
++        mostrar(estadoForm, mensajeDe(error));
++        if (error.status === 403 || error.status === 404) {
++            // La ruta ya no existe o dejó de ser tuya: se cierra y se refresca la lista.
++            dialogoRuta.close();
++            await cargar();
++            mostrar(estadoPagina, mensajeDe(error));
++        }
++    } finally {
++        guardar.disabled = false;
++    }
++});
++
++/* Borrar */
++function abrirBorrado(ruta) {
++    estado.borrando = ruta;
++    mostrar(estadoBorrar);
++    $("#texto-borrar").textContent = `Se borrará «${ruta.nombre}».`;
++    dialogoBorrar.showModal();
++}
++
++formBorrar.addEventListener("submit", async evento => {
++    evento.preventDefault();
++    const ruta = estado.borrando;
++    if (!ruta) return;
++    const confirmar = $("#confirmar-borrar");
++    confirmar.disabled = true;
++    mostrar(estadoBorrar);
++    try {
++        await api(`/api/rutas/${ruta.id}`, { method: "DELETE" });
++        estado.rutas = estado.rutas.filter(actual => actual.id !== ruta.id);
++        dialogoBorrar.close();
++        pintar();
++        mostrar(estadoPagina, "Ruta borrada.", "success");
++    } catch (error) {
++        if (sesionVencida(error)) return;
++        mostrar(estadoBorrar, mensajeDe(error));
++        if (error.status === 403 || error.status === 404) {
++            dialogoBorrar.close();
++            await cargar();
++            mostrar(estadoPagina, mensajeDe(error));
++        }
++    } finally {
++        confirmar.disabled = false;
++    }
++});
++
++/* Eventos de la página */
++$("#nueva-ruta").addEventListener("click", () => abrirFormulario(null));
++$("#cancelar-ruta").addEventListener("click", () => dialogoRuta.close());
++$("#cancelar-borrar").addEventListener("click", () => dialogoBorrar.close());
++
++lista.addEventListener("click", evento => {
++    const accion = evento.target.closest("button[data-accion]");
++    if (!accion) return;
++    const ruta = estado.rutas.find(actual => actual.id === accion.closest("article").dataset.id);
++    if (!ruta) return;
++    if (accion.dataset.accion === "editar") abrirFormulario(ruta);
++    else abrirBorrado(ruta);
++});
++
++for (const filtro of botonesFiltro) {
++    filtro.addEventListener("click", () => {
++        estado.filtro = filtro.dataset.filtro;
++        for (const otro of botonesFiltro) otro.setAttribute("aria-pressed", String(otro === filtro));
++        pintar();
++    });
++}
++
++$("#buscar").addEventListener("input", evento => {
++    estado.busqueda = evento.target.value;
++    pintar();
++});
++
++cargar();
+diff --git a/frontend/assets/styles.css b/frontend/assets/styles.css
+index 4674f28..ca42c94 100644
+--- a/frontend/assets/styles.css
++++ b/frontend/assets/styles.css
+@@ -43,3 +43,57 @@ select:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
+ label.checkbox-row { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+ .actions-row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .75rem; }
+ .stack { display: grid; gap: 1.5rem; margin-top: 1rem; }
++
++/* Pantalla de rutas */
++[hidden] { display: none !important; }
++textarea { border: 1px solid #8ea69a; border-radius: .5rem; min-width: 0; padding: .7rem; font: inherit; resize: vertical; }
++textarea:focus-visible, select:focus-visible { outline: 3px solid #0b735d; outline-offset: 3px; }
++input[type="checkbox"] { width: 1.15rem; height: 1.15rem; padding: 0; accent-color: var(--accent); }
++.button-link { display: inline-block; background: var(--accent); color: #fff; border-radius: .5rem; padding: .72rem 1rem; font-weight: 650; text-decoration: none; }
++.top-actions { display: flex; align-items: center; gap: 1.25rem; }
++.page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
++.page-head h1 { margin: 0; }
++.toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
++.segmented { display: inline-flex; }
++.segmented button { border-radius: 0; margin-left: -1px; }
++.segmented button:first-child { border-radius: .5rem 0 0 .5rem; margin-left: 0; }
++.segmented button:last-child { border-radius: 0 .5rem .5rem 0; }
++.segmented button[aria-pressed="true"] { background: var(--accent); color: #fff; }
++.search { min-width: min(100%, 16rem); }
++.route-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin-top: 1rem; }
++.route-card { display: flex; flex-direction: column; gap: .75rem; padding: 1.25rem; }
++.route-card h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
++.route-head { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
++.route-tags { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; }
++.route-desc { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
++.route-desc.none { color: #496052; font-style: italic; }
++.route-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0; }
++.route-meta dt { font-size: .8rem; color: #496052; }
++.route-meta > div { min-width: 0; }
++.route-meta dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
++.route-coords { margin: 0; font-size: .82rem; color: #496052; overflow-wrap: anywhere; }
++.route-card .actions-row { margin-top: auto; padding-top: .25rem; }
++.badge.mine { background: var(--accent); color: #fff; }
++.badge.off { background: #f3dedb; color: #84271d; }
++.badge.dif-facil { background: #d8efe0; color: #14532d; }
++.badge.dif-media { background: #fbebc4; color: #6b4a00; }
++.badge.dif-dificil { background: #f6d9d4; color: #84271d; }
++.empty { text-align: center; color: #496052; padding: 2rem 1rem; }
++.danger { background: #84271d; border-color: #84271d; }
++.danger-outline { color: #84271d; border-color: #84271d; }
++dialog { --pad: clamp(1.25rem, 5vw, 2rem); width: min(100% - 2rem, 34rem); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--border); border-radius: 1rem; padding: 0; color: inherit; }
++dialog form { padding: var(--pad) var(--pad) 0; }
++dialog form p { margin: 0; }
++/* Los botones quedan siempre a la vista aunque el formulario sea más alto que la ventana. */
++dialog .actions-row { position: sticky; bottom: 0; margin: .25rem calc(-1 * var(--pad)) 0; padding: .9rem var(--pad); background: #fff; border-top: 1px solid var(--border); }
++dialog::backdrop { background: rgba(25, 44, 39, .55); }
++fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; border: 1px solid var(--border); border-radius: .75rem; margin: 0; padding: .75rem 1rem 1rem; }
++legend { padding: 0 .4rem; font-weight: 650; }
++.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 1rem; }
++.checks { display: grid; gap: .6rem; padding-bottom: .5rem; }
++@media (max-width: 42rem) {
++    .field-pair { grid-template-columns: 1fr; }
++    .toolbar { align-items: stretch; }
++    .search { width: 100%; }
++    .page-head { align-items: start; }
++}
+diff --git a/frontend/panel.html b/frontend/panel.html
+index 530bf8a..e75b433 100644
+--- a/frontend/panel.html
++++ b/frontend/panel.html
+@@ -17,7 +17,7 @@
+         <p class="status" role="status" id="panel-status"></p>
+         <section class="modules" aria-label="Módulos de CiclistApp">
+             <article class="card"><h2>Bicicletas</h2><p>Bicicletas registradas en PostgreSQL.</p><p class="badge">CRUD por integrar</p></article>
+-            <article class="card"><h2>Rutas</h2><p>Rutas ciclistas almacenadas en MongoDB.</p><p class="badge">CRUD por integrar</p></article>
++            <article class="card"><h2>Rutas</h2><p>Rutas ciclistas almacenadas en MongoDB.</p><p><a class="button-link" href="/rutas">Administrar rutas</a></p></article>
+         </section>
+     </main>
+ </body>
+diff --git a/frontend/rutas.html b/frontend/rutas.html
+new file mode 100644
+index 0000000..b74d6e1
+--- /dev/null
++++ b/frontend/rutas.html
+@@ -0,0 +1,111 @@
++<!doctype html>
++<html lang="es-MX">
++<head>
++    <meta charset="utf-8">
++    <meta name="viewport" content="width=device-width, initial-scale=1">
++    <title>Rutas | CiclistApp</title>
++    <link rel="stylesheet" href="/assets/styles.css">
++    <script type="module" src="/assets/panel.js"></script>
++    <script type="module" src="/assets/rutas.js"></script>
++</head>
++<body class="dashboard">
++    <header class="top">
++        <a class="brand" href="/panel">CiclistApp</a>
++        <nav class="top-actions" aria-label="Principal">
++            <a href="/panel">Panel</a>
++            <button type="button" id="logout" class="secondary">Cerrar sesión</button>
++        </nav>
++    </header>
++    <main class="workspace">
++        <div class="page-head">
++            <h1>Rutas</h1>
++            <button type="button" id="nueva-ruta">Nueva ruta</button>
++        </div>
++        <p class="status" role="status" id="panel-status"></p>
++
++        <div class="toolbar">
++            <div class="segmented" role="group" aria-label="Mostrar">
++                <button type="button" class="secondary" data-filtro="todas" aria-pressed="true">Todas</button>
++                <button type="button" class="secondary" data-filtro="mias" aria-pressed="false">Mis rutas</button>
++                <button type="button" class="secondary" data-filtro="publicas" aria-pressed="false">Públicas</button>
++            </div>
++            <label class="search">Buscar
++                <input type="search" id="buscar" maxlength="120" placeholder="Nombre o descripción" autocomplete="off">
++            </label>
++        </div>
++
++        <p class="status" role="status" id="rutas-status">Cargando rutas…</p>
++        <section id="lista" class="route-grid" aria-label="Lista de rutas" aria-busy="true"></section>
++        <p id="vacio" class="empty" hidden>No hay rutas que mostrar.</p>
++    </main>
++
++    <dialog id="dialogo-ruta" aria-labelledby="titulo-ruta">
++        <form id="form-ruta">
++            <h2 id="titulo-ruta">Nueva ruta</h2>
++            <label>Nombre
++                <input type="text" name="nombre" minlength="2" maxlength="120" required>
++            </label>
++            <label><span>Descripción <small>(opcional)</small></span>
++                <textarea name="descripcion" rows="2" maxlength="1000"></textarea>
++            </label>
++            <fieldset>
++                <legend>Punto de inicio</legend>
++                <label>Latitud
++                    <input type="number" name="latitud_inicio" step="any" min="-90" max="90" placeholder="20.6742" required>
++                </label>
++                <label>Longitud
++                    <input type="number" name="longitud_inicio" step="any" min="-180" max="180" placeholder="-103.3866" required>
++                </label>
++            </fieldset>
++            <fieldset>
++                <legend>Punto final</legend>
++                <label>Latitud
++                    <input type="number" name="latitud_fin" step="any" min="-90" max="90" placeholder="20.6580" required>
++                </label>
++                <label>Longitud
++                    <input type="number" name="longitud_fin" step="any" min="-180" max="180" placeholder="-103.3840" required>
++                </label>
++            </fieldset>
++            <div class="field-pair">
++                <label>Distancia (km)
++                    <input type="number" name="distancia_km" step="any" min="0.00001" max="1000" required>
++                </label>
++                <label><span>Duración estimada (min) <small>(opcional)</small></span>
++                    <input type="number" name="duracion_estimada_min" step="1" min="1" max="100000">
++                </label>
++            </div>
++            <div class="field-pair">
++                <label>Dificultad
++                    <select name="dificultad" required>
++                        <option value="facil">Fácil</option>
++                        <option value="media">Media</option>
++                        <option value="dificil">Difícil</option>
++                    </select>
++                </label>
++                <div class="checks">
++                    <label class="checkbox-row"><input type="checkbox" name="publica"> Pública (otras personas la ven)</label>
++                    <label class="checkbox-row"><input type="checkbox" name="activa" checked> Activa</label>
++                </div>
++            </div>
++            <p class="status" role="status" id="form-status"></p>
++            <div class="actions-row">
++                <button type="submit" id="guardar-ruta">Guardar</button>
++                <button type="button" class="secondary" id="cancelar-ruta">Cancelar</button>
++            </div>
++        </form>
++    </dialog>
++
++    <dialog id="dialogo-borrar" aria-labelledby="titulo-borrar">
++        <form id="form-borrar">
++            <h2 id="titulo-borrar">¿Borrar esta ruta?</h2>
++            <p id="texto-borrar"></p>
++            <p><small>Esta acción no se puede deshacer. La ruta se quitará de los favoritos y quienes la usaron en un recorrido conservarán ese recorrido sin ruta asociada.</small></p>
++            <p class="status" role="status" id="borrar-status"></p>
++            <div class="actions-row">
++                <button type="submit" class="danger" id="confirmar-borrar">Borrar</button>
++                <button type="button" class="secondary" id="cancelar-borrar">Cancelar</button>
++            </div>
++        </form>
++    </dialog>
++</body>
++</html>
