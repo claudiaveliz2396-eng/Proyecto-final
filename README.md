@@ -26,3 +26,10 @@ Proyecto de bases de datos para ciclistas de Guadalajara. Flask sirve la interfa
    ```
 
 5. Abre [CiclistApp en el puerto 3000](http://127.0.0.1:3000).
+
+En Windows, también puedes abrir [Abrir CiclistApp.cmd](Abrir%20CiclistApp.cmd) con doble clic. El acceso usa el entorno `.venv` del proyecto. Para prepararlo en una copia nueva, ejecuta estos comandos desde la raíz:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
