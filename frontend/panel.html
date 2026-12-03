@@ -16,7 +16,11 @@
         <h1 id="saludo">Hola, {{ usuario.nombre }}</h1>
         <p class="status" role="status" id="panel-status"></p>
         <section class="modules" aria-label="Módulos de CiclistApp">
-            <article class="card"><h2>Bicicletas</h2><p>Bicicletas registradas en PostgreSQL.</p><p class="badge">CRUD por integrar</p></article>
+           <article class="card">
+                <h2>Bicicletas</h2>
+                <p>Bicicletas registradas en PostgreSQL.</p>
+                <a href="/bicicletas" class="badge">Administrar bicicletas</a>
+            </article>
             <article class="card"><h2>Rutas</h2><p>Rutas ciclistas almacenadas en MongoDB.</p><p class="badge">CRUD por integrar</p></article>
         </section>
     </main>
