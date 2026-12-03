@@ -188,6 +188,22 @@ button:disabled { opacity: .65; cursor: wait; }
 .module p { margin-bottom: .8rem; color: var(--muted); line-height: 1.5; }
 .module small, .module > a { font-weight: 700; }
 
+.perfil-modulos { align-items: start; }
+.perfil-form { display: grid; gap: .75rem; margin-top: 1rem; }
+.perfil-form button { width: fit-content; margin: 0; }
+.perfil-vigencia { display: grid; gap: .65rem; padding: .9rem; background: #f1f4ee; border: 1px solid var(--line); border-radius: .45rem; }
+.perfil-vigencia dt { font-weight: 700; }
+.perfil-vigencia dd { margin: .15rem 0 0; }
+.perfil-baja { color: #842f29; }
+
+.admin-section { margin-top: 1.25rem; }
+.admin-table-scroll { overflow-x: auto; }
+.admin-table { width: 100%; min-width: 46rem; border-collapse: collapse; font-size: .94rem; }
+.admin-table th, .admin-table td { padding: .75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.admin-table thead { color: var(--green-deep); background: #f1f4ee; }
+.admin-table th:first-child { overflow-wrap: anywhere; }
+.admin-table small { display: block; margin-top: .2rem; color: var(--muted); font-weight: 400; }
+
 @media (max-width: 84rem) {
     .access { margin-right: clamp(1rem, 3vw, 2.75rem); margin-left: clamp(1rem, 3vw, 2.75rem); }
 }
