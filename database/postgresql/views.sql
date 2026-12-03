@@ -37,24 +37,26 @@ from public.suscripcion s
 join public.usuario u on u.usuario_id = s.usuario_id
 join public.plan_suscripcion pl on pl.plan_id = s.plan_id;
 
--- 3. Bicicletas registradas a nombre de cada usuario, incluyendo quienes
--- no tienen ninguna. Esto no mide quién usa una bici en sus recorridos.
-create or replace view public.vw_bicicletas_por_usuario as
+-- 3. Cuentas por rol, incluyendo roles todavía sin cuentas asignadas.
+-- Una cuenta con varios roles aparece en el total de cada rol que tenga.
+create or replace view public.vw_usuarios_por_rol as
 select
-    u.usuario_id,
-    u.nombre as usuario,
-    u.alias,
-    count(b.bicicleta_id) as total_bicicletas,
-    count(b.bicicleta_id) filter (where b.activa) as bicicletas_activas,
-    count(b.bicicleta_id) filter (where not b.activa) as bicicletas_inactivas,
-    max(b.creada_en) as ultimo_registro
-from public.usuario u
-left join public.bicicleta b on b.usuario_id = u.usuario_id
-group by u.usuario_id, u.nombre, u.alias;
+    r.rol_id,
+    r.nombre as rol,
+    count(u.usuario_id) as usuarios_asignados,
+    count(u.usuario_id) filter (where u.activo) as usuarios_activos,
+    count(u.usuario_id) filter (where not u.activo) as usuarios_inactivos
+from public.rol r
+left join public.usuario_rol ur on ur.rol_id = r.rol_id
+left join public.usuario u on u.usuario_id = ur.usuario_id
+group by r.rol_id, r.nombre;
+
+-- Retira el reporte anterior en bases existentes sin eliminar dependencias.
+drop view if exists public.vw_bicicletas_por_usuario restrict;
 
 commit;
 
 -- Consultas de ejemplo:
 -- select * from public.vw_ingresos_por_plan order by ingresos_totales desc;
 -- select * from public.vw_suscripciones_por_usuario where vigente_hoy;
--- select * from public.vw_bicicletas_por_usuario order by total_bicicletas desc;
+-- select * from public.vw_usuarios_por_rol order by rol;
