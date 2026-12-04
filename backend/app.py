@@ -67,7 +67,7 @@ def create_app(config=None):
     def missing(error):
         if request.url_rule is None and any(
             request.path == path or request.path.startswith(path + "/")
-            for path in ("/api/bicicletas", "/api/rutas")
+            for path in ("/api/bicicletas",)
         ):
             return pending()
         if request.path.startswith("/api/"):
@@ -100,9 +100,16 @@ def create_app(config=None):
             return redirect(url_for("login_page"))
         return render_template("bicicletas.html", usuario=usuario)
 
+    @app.get("/rutas")
+    def rutas_page():
+        usuario = current_user()
+        if not usuario:
+            return redirect(url_for("login_page"))
+        return render_template("rutas.html")
+
     @app.after_request
     def headers(response):
-        if request.path.startswith("/api/") or request.path in {"/panel", "/perfil", "/bicicletas", "/administracion"}:
+        if request.path.startswith("/api/") or request.path in {"/panel", "/perfil", "/bicicletas", "/administracion", "/rutas"}:
             response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "

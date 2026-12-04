@@ -4,7 +4,10 @@
 {% block body_class %}dashboard{% endblock %}
 {% block brand_link %}/panel{% endblock %}
 {% block header_action %}
-<a class="nav-link" href="{{ url_for('panel_page') }}">Volver al panel</a>
+<div class="header-actions">
+    <a class="nav-link" href="{{ url_for('rutas_page') }}">Gestionar rutas</a>
+    <a class="nav-link" href="{{ url_for('panel_page') }}">Volver al panel</a>
+</div>
 {% endblock %}
 {% block main %}
 <main class="workspace">
