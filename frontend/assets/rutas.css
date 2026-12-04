@@ -1,0 +1,62 @@
+.page-head, .toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .8rem;
+    margin-bottom: 1rem;
+}
+.page-head h1 { margin: 0; }
+.page-head .button-primary, .rutas-page .actions-row .button-primary { width: auto; margin: 0; }
+.toolbar { align-items: end; }
+.segmented { display: flex; flex-wrap: wrap; gap: .35rem; }
+.segmented [aria-pressed="true"] { color: white; background: var(--green); border-color: var(--green); }
+.search { min-width: min(100%, 19rem); }
+.route-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+}
+.route-card { display: flex; flex-direction: column; gap: .7rem; overflow-wrap: anywhere; }
+.route-card h2 { margin: 0; font-size: 1.25rem; }
+.route-head { display: flex; justify-content: space-between; align-items: start; gap: .6rem; }
+.route-card p { margin: 0; }
+.route-tags { display: flex; flex-wrap: wrap; gap: .35rem; }
+.rutas-page .badge {
+    padding: .2rem .55rem;
+    color: var(--green-deep);
+    background: #e4f2e6;
+    border-radius: .4rem;
+    font-size: .79rem;
+    font-weight: 650;
+}
+.rutas-page .badge.mine { color: white; background: var(--green); }
+.rutas-page .badge.dif-media { background: #ffeaaf; color: #614a10; }
+.rutas-page .badge.dif-dificil, .rutas-page .badge.off { background: #f8e3e0; color: #84271d; }
+.route-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin: 0; }
+.route-meta dt, .route-coords { color: var(--muted); font-size: .82rem; }
+.route-meta dd { margin: .15rem 0 0; font-weight: 650; }
+.route-card .actions-row { margin-top: auto; }
+.rutas-page .empty { margin: 1rem 0; color: var(--muted); }
+.rutas-page .danger-outline { color: #84271d; }
+.rutas-page .danger { background: #84271d; border-color: #84271d; }
+.rutas-page dialog {
+    width: min(calc(100% - 2rem), 35rem);
+    max-height: calc(100dvh - 2rem);
+    padding: 1.25rem;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+}
+.rutas-page dialog::backdrop { background: rgba(21, 45, 35, .52); }
+.rutas-page dialog form, .checks { display: grid; gap: .8rem; }
+.rutas-page fieldset, .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.rutas-page fieldset { min-width: 0; margin: 0; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; }
+.rutas-page legend { padding: 0 .35rem; font-weight: 650; }
+.rutas-page textarea { padding: .6rem; font: inherit; resize: vertical; border: 1px solid var(--line); border-radius: .45rem; }
+.rutas-page .checkbox-row { display: flex; align-items: center; gap: .5rem; }
+.rutas-page input[type="checkbox"] { accent-color: var(--green); }
+@media (max-width: 31rem) {
+    .rutas-page fieldset, .field-pair { grid-template-columns: minmax(0, 1fr); }
+}

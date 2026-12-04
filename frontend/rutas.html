@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Rutas{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="{{ url_for('static', filename='rutas.css') }}">
+<script type="module" src="{{ url_for('static', filename='panel.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='rutas.js') }}"></script>
+{% endblock %}
+{% block body_class %}dashboard rutas-page{% endblock %}
+{% block brand_link %}/panel{% endblock %}
+{% block header_action %}
+<div class="header-actions">
+    <a class="nav-link" href="{{ url_for('panel_page') }}">Volver al panel</a>
+    <button type="button" id="logout" class="button-secondary">Cerrar sesión</button>
+</div>
+{% endblock %}
+{% block main %}
+    <main class="workspace">
+        <div class="page-head">
+            <h1>Rutas</h1>
+            <button type="button" id="nueva-ruta" class="button-primary">Nueva ruta</button>
+        </div>
+        <p class="status" role="status" id="panel-status"></p>
+
+        <div class="toolbar">
+            <div class="segmented" role="group" aria-label="Mostrar">
+                <button type="button" class="button-secondary" data-filtro="todas" aria-pressed="true">Todas</button>
+                <button type="button" class="button-secondary" data-filtro="mias" aria-pressed="false">Mis rutas</button>
+                <button type="button" class="button-secondary" data-filtro="publicas" aria-pressed="false">Públicas</button>
+            </div>
+            <label class="search">Buscar
+                <input type="search" id="buscar" maxlength="120" placeholder="Nombre o descripción" autocomplete="off">
+            </label>
+        </div>
+
+        <p class="status" role="status" id="rutas-status">Cargando rutas…</p>
+        <section id="lista" class="route-grid" aria-label="Lista de rutas" aria-busy="true"></section>
+        <p id="vacio" class="empty" hidden>No hay rutas que mostrar.</p>
+    </main>
+
+    <dialog id="dialogo-ruta" aria-labelledby="titulo-ruta">
+        <form method="dialog" id="form-ruta">
+            <h2 id="titulo-ruta">Nueva ruta</h2>
+            <label>Nombre
+                <input type="text" name="nombre" minlength="2" maxlength="120" required>
+            </label>
+            <label><span>Descripción <small>(opcional)</small></span>
+                <textarea name="descripcion" rows="2" maxlength="1000"></textarea>
+            </label>
+            <fieldset>
+                <legend>Punto de inicio</legend>
+                <label>Latitud
+                    <input type="number" name="latitud_inicio" step="any" min="-90" max="90" placeholder="20.6742" required>
+                </label>
+                <label>Longitud
+                    <input type="number" name="longitud_inicio" step="any" min="-180" max="180" placeholder="-103.3866" required>
+                </label>
+            </fieldset>
+            <fieldset>
+                <legend>Punto final</legend>
+                <label>Latitud
+                    <input type="number" name="latitud_fin" step="any" min="-90" max="90" placeholder="20.6580" required>
+                </label>
+                <label>Longitud
+                    <input type="number" name="longitud_fin" step="any" min="-180" max="180" placeholder="-103.3840" required>
+                </label>
+            </fieldset>
+            <div class="field-pair">
+                <label>Distancia (km)
+                    <input type="number" name="distancia_km" step="any" min="0.00001" max="1000" required>
+                </label>
+                <label><span>Duración estimada (min) <small>(opcional)</small></span>
+                    <input type="number" name="duracion_estimada_min" step="1" min="1" max="100000">
+                </label>
+            </div>
+            <div class="field-pair">
+                <label>Dificultad
+                    <select name="dificultad" required>
+                        <option value="facil">Fácil</option>
+                        <option value="media">Media</option>
+                        <option value="dificil">Difícil</option>
+                    </select>
+                </label>
+                <div class="checks">
+                    <label class="checkbox-row"><input type="checkbox" name="publica"> Pública (otras personas la ven)</label>
+                    <label class="checkbox-row"><input type="checkbox" name="activa" checked> Activa</label>
+                </div>
+            </div>
+            <p class="status" role="status" id="form-status"></p>
+            <div class="actions-row">
+                <button type="submit" class="button-primary" id="guardar-ruta">Guardar</button>
+                <button type="button" class="button-secondary" id="cancelar-ruta">Cancelar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="dialogo-borrar" aria-labelledby="titulo-borrar">
+        <form method="dialog" id="form-borrar">
+            <h2 id="titulo-borrar">¿Borrar esta ruta?</h2>
+            <p id="texto-borrar"></p>
+            <p><small>Esta acción no se puede deshacer. La ruta se quitará de los favoritos y quienes la usaron en un recorrido conservarán ese recorrido sin ruta asociada.</small></p>
+            <p class="status" role="status" id="borrar-status"></p>
+            <div class="actions-row">
+                <button type="submit" class="button-primary danger" id="confirmar-borrar">Borrar</button>
+                <button type="button" class="button-secondary" id="cancelar-borrar">Cancelar</button>
+            </div>
+        </form>
+    </dialog>
+{% endblock %}

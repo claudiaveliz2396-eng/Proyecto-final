@@ -38,7 +38,7 @@
             </span>
             <h2>Rutas</h2>
             <p>Revisa tus trayectos y encuentra lugares para rodar.</p>
-            <small>Próximamente</small>
+            <a class="nav-link module-link" href="{{ url_for('rutas_page') }}">Abrir rutas</a>
         </article>
         {% if "administrador" in usuario.roles %}
         <article class="module">
