@@ -4,7 +4,7 @@ Reglas de acceso:
 - Cada persona ve sus propias rutas y las rutas públicas y activas de las demás.
 - Su creador puede editarla o borrarla. Un administrador puede gestionar todas las rutas.
 - ``creada_por`` sale siempre de la sesión; nunca se acepta del cuerpo de la petición.
-- Las calificaciones, los tramos y los puntos de interés no se editan aquí.
+- Las reseñas se guardan por cuenta. Los tramos y los puntos de interés no se editan aquí.
 
 Los documentos cumplen el validador ``$jsonSchema`` de ``rutas`` definido en
 DDLciclistappNORELACIONAL.js (ubicaciones GeoJSON en orden [longitud, latitud]).
@@ -171,6 +171,34 @@ def clave_favorita(ruta_oid):
     return {"usuario_id": usuario_id(), "ruta_id": ruta_oid}
 
 
+def fecha_iso(fecha):
+    if not isinstance(fecha, datetime):
+        return None
+    if fecha.tzinfo is None:  # PyMongo devuelve fechas UTC sin zona.
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    return fecha.isoformat()
+
+
+def calificaciones(doc):
+    return [
+        resena for resena in doc.get("calificaciones") or []
+        if isinstance(resena, dict) and type(resena.get("puntuacion")) in (int, float)
+    ]
+
+
+def resumen_calificaciones(resenas):
+    cantidad = len(resenas)
+    promedio = sum(r["puntuacion"] for r in resenas) / cantidad if cantidad else None
+    return {
+        "num_calificaciones": cantidad,
+        "calificacion_promedio": round(promedio, 1) if promedio is not None else None,
+    }
+
+
+def propia_o_publica(doc):
+    return doc.get("creada_por") == usuario_id() or bool(doc.get("publica") and doc.get("activa"))
+
+
 def serializar(doc, favorita=False):
     def coordenadas(clave):
         try:
@@ -181,17 +209,6 @@ def serializar(doc, favorita=False):
 
     lat_ini, lng_ini = coordenadas("ubicacion_inicio")
     lat_fin, lng_fin = coordenadas("ubicacion_fin")
-    puntajes = [
-        c["puntuacion"] for c in doc.get("calificaciones") or []
-        if isinstance(c, dict) and isinstance(c.get("puntuacion"), (int, float))
-    ]
-    creada = doc.get("creada_en")
-    if isinstance(creada, datetime):
-        if creada.tzinfo is None:  # PyMongo devuelve fechas UTC sin zona
-            creada = creada.replace(tzinfo=timezone.utc)
-        creada = creada.isoformat()
-    else:
-        creada = None
     es_mia = doc.get("creada_por") == usuario_id()
     return {
         "id": str(doc["_id"]),
@@ -206,13 +223,12 @@ def serializar(doc, favorita=False):
         "dificultad": doc.get("dificultad"),
         "publica": bool(doc.get("publica")),
         "activa": bool(doc.get("activa")),
-        "creada_en": creada,
+        "creada_en": fecha_iso(doc.get("creada_en")),
         "es_mia": es_mia,
         "puede_editar": es_mia or es_administrador(),
-        "puede_favorita": es_mia or bool(doc.get("publica") and doc.get("activa")),
+        "puede_favorita": propia_o_publica(doc),
         "es_favorita": favorita,
-        "num_calificaciones": len(puntajes),
-        "calificacion_promedio": round(sum(puntajes) / len(puntajes), 1) if puntajes else None,
+        **resumen_calificaciones(calificaciones(doc)),
     }
 
 
@@ -251,6 +267,69 @@ def ver(ruta_id):
         return error("No se encontró la ruta.", 404)
     favorita = mongo().rutas_favoritas.find_one(clave_favorita(doc["_id"])) is not None
     return jsonify(ruta=serializar(doc, favorita))
+
+
+def respuesta_resenas(doc):
+    calificaciones_ruta = calificaciones(doc)
+    resenas = [
+        {
+            "puntuacion": resena["puntuacion"],
+            "comentario": resena.get("comentario"),
+            "creada_en": fecha_iso(resena.get("creada_en")),
+            "es_mia": resena.get("usuario_id") == usuario_id(),
+        }
+        for resena in calificaciones_ruta
+    ]
+    resenas.sort(key=lambda resena: resena["creada_en"] or "", reverse=True)
+    return jsonify(
+        resenas=resenas,
+        puede_resenar=propia_o_publica(doc),
+        **resumen_calificaciones(calificaciones_ruta),
+    )
+
+
+@rutas.get("/<ruta_id>/resenas")
+def listar_resenas(ruta_id):
+    doc = buscar(ruta_id, gestion=True)
+    if doc is None:
+        return error("No se encontró la ruta.", 404)
+    return respuesta_resenas(doc)
+
+
+@rutas.put("/<ruta_id>/resenas")
+def guardar_resena(ruta_id):
+    body = json_fields()
+    puntuacion = body.get("puntuacion")
+    if type(puntuacion) is not int or not 1 <= puntuacion <= 5:
+        return error("Selecciona una calificación entera del 1 al 5.")
+    comentario = body.get("comentario")
+    if comentario is not None and (not isinstance(comentario, str) or len(comentario) > 1000):
+        return error("La opinión debe tener un máximo de 1000 caracteres.")
+    if not ObjectId.is_valid(ruta_id):
+        return error("No se encontró la ruta.", 404)
+
+    resena = {
+        "usuario_id": usuario_id(),
+        "puntuacion": puntuacion,
+        "comentario": (comentario or "").strip() or None,
+        "creada_en": datetime.now(timezone.utc),
+    }
+    # Se reemplaza la reseña de la cuenta en una sola escritura, incluso con solicitudes simultáneas.
+    otras_resenas = {
+        "$filter": {
+            "input": {"$ifNull": ["$calificaciones", []]},
+            "as": "resena",
+            "cond": {"$ne": ["$$resena.usuario_id", usuario_id()]},
+        }
+    }
+    doc = mongo().rutas.find_one_and_update(
+        {"_id": ObjectId(ruta_id), **visibles()},
+        [{"$set": {"calificaciones": {"$concatArrays": [otras_resenas, {"$literal": [resena]}]}}}],
+        return_document=ReturnDocument.AFTER,
+    )
+    if doc is None:
+        return error("No se encontró la ruta.", 404)
+    return respuesta_resenas(doc)
 
 
 @rutas.put("/<ruta_id>/favorita")

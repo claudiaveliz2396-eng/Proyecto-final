@@ -11,6 +11,14 @@ const dialogoBorrar = $("#dialogo-borrar");
 const formBorrar = $("#form-borrar");
 const estadoBorrar = $("#borrar-status");
 const botonesFiltro = document.querySelectorAll("[data-filtro]");
+const dialogoResenas = $("#dialogo-resenas");
+const formResena = $("#form-resena");
+const estadoResenas = $("#resenas-status");
+const listaResenas = $("#lista-resenas");
+const vacioResenas = $("#resenas-vacio");
+const guardarResena = $("#guardar-resena");
+const fechaResena = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium" });
+let consultaResenas = null;
 
 const DIFICULTAD = { facil: "Fácil", media: "Media", dificil: "Difícil" };
 const estado = { rutas: [], filtro: "todas", busqueda: "", editando: null, borrando: null };
@@ -91,7 +99,8 @@ function tarjeta(ruta) {
             dato("Calificación", calificacion)),
         nodo("p", "route-coords", `Inicio ${coordenada(ruta.latitud_inicio, ruta.longitud_inicio)} → Fin ${coordenada(ruta.latitud_fin, ruta.longitud_fin)}`));
     articulo.dataset.id = ruta.id;
-    const acciones = nodo("div", "actions-row");
+    const acciones = nodo("div", "actions-row", null,
+        boton("Reseñas", "resenas", "button-secondary", ruta.nombre));
     if (ruta.puede_favorita) {
         acciones.append(boton(ruta.es_favorita ? "★ Quitar de favoritas" : "☆ Guardar en favoritas",
             "favorita", "button-secondary", ruta.nombre));
@@ -271,10 +280,77 @@ async function cambiarFavorita(ruta, accion) {
     }
 }
 
+function pintarResenas({ resenas, puede_resenar }) {
+    listaResenas.replaceChildren(...resenas.map(resena => {
+        const item = nodo("li", null, null, nodo("strong", null,
+            `${resena.puntuacion}/5 ★${resena.es_mia ? " · Tu reseña" : ""}`));
+        if (resena.creada_en) {
+            const fecha = nodo("time", null, fechaResena.format(new Date(resena.creada_en)));
+            fecha.dateTime = resena.creada_en;
+            item.append(fecha);
+        }
+        if (resena.comentario) item.append(nodo("p", null, resena.comentario));
+        return item;
+    }));
+    vacioResenas.hidden = resenas.length > 0;
+
+    const propia = resenas.find(resena => resena.es_mia);
+    formResena.elements.puntuacion.value = propia?.puntuacion ?? "";
+    formResena.elements.comentario.value = propia?.comentario ?? "";
+    formResena.hidden = !puede_resenar;
+    guardarResena.textContent = propia ? "Actualizar mi reseña" : "Publicar reseña";
+}
+
+async function abrirResenas(ruta) {
+    const consulta = { url: `/api/rutas/${ruta.id}/resenas` };
+    consultaResenas = consulta;
+    $("#titulo-resenas").textContent = `Reseñas de ${ruta.nombre}`;
+    formResena.hidden = true;
+    guardarResena.disabled = false;
+    listaResenas.replaceChildren();
+    vacioResenas.hidden = true;
+    mostrar(estadoResenas, "Cargando reseñas…", "info");
+    dialogoResenas.showModal();
+    try {
+        const respuesta = await api(consulta.url);
+        if (!dialogoResenas.open || consulta !== consultaResenas) return;
+        pintarResenas(respuesta);
+        mostrar(estadoResenas);
+    } catch (error) {
+        if (sesionVencida(error)) return;
+        if (consulta === consultaResenas) mostrar(estadoResenas, mensajeDe(error));
+    }
+}
+
+formResena.addEventListener("submit", async evento => {
+    evento.preventDefault();
+    const consulta = consultaResenas;
+    const { puntuacion, comentario } = formResena.elements;
+    guardarResena.disabled = true;
+    mostrar(estadoResenas);
+    try {
+        const respuesta = await api(consulta.url, {
+            method: "PUT",
+            data: { puntuacion: Number(puntuacion.value), comentario: comentario.value }
+        });
+        if (dialogoResenas.open && consulta === consultaResenas) {
+            pintarResenas(respuesta);
+            mostrar(estadoResenas, "Tu reseña se guardó.", "success");
+        }
+        await cargar();
+    } catch (error) {
+        if (sesionVencida(error)) return;
+        if (consulta === consultaResenas) mostrar(estadoResenas, mensajeDe(error));
+    } finally {
+        if (consulta === consultaResenas) guardarResena.disabled = false;
+    }
+});
+
 /* Eventos de la página */
 $("#nueva-ruta").addEventListener("click", () => abrirFormulario(null));
 $("#cancelar-ruta").addEventListener("click", () => dialogoRuta.close());
 $("#cancelar-borrar").addEventListener("click", () => dialogoBorrar.close());
+$("#cerrar-resenas").addEventListener("click", () => dialogoResenas.close());
 
 lista.addEventListener("click", evento => {
     const accion = evento.target.closest("button[data-accion]");
@@ -284,6 +360,7 @@ lista.addEventListener("click", evento => {
     if (accion.dataset.accion === "editar") abrirFormulario(ruta);
     if (accion.dataset.accion === "borrar") abrirBorrado(ruta);
     if (accion.dataset.accion === "favorita") cambiarFavorita(ruta, accion);
+    if (accion.dataset.accion === "resenas") abrirResenas(ruta);
 });
 
 for (const filtro of botonesFiltro) {
