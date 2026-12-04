@@ -94,6 +94,36 @@
         </form>
     </dialog>
 
+    <dialog id="dialogo-resenas" aria-labelledby="titulo-resenas">
+        <div class="review-dialog">
+            <div class="page-head">
+                <h2 id="titulo-resenas">Reseñas</h2>
+                <button type="button" class="button-secondary" id="cerrar-resenas">Cerrar</button>
+            </div>
+            <p id="resenas-status" class="status" role="status"></p>
+            <form id="form-resena" hidden>
+                <label>Calificación
+                    <select name="puntuacion" required>
+                        <option value="">Selecciona de 1 a 5</option>
+                        <option value="1">1 estrella</option>
+                        <option value="2">2 estrellas</option>
+                        <option value="3">3 estrellas</option>
+                        <option value="4">4 estrellas</option>
+                        <option value="5">5 estrellas</option>
+                    </select>
+                </label>
+                <label><span>Opinión <small>(opcional)</small></span>
+                    <textarea name="comentario" rows="3" maxlength="1000"></textarea>
+                </label>
+                <div class="actions-row">
+                    <button type="submit" id="guardar-resena" class="button-primary">Publicar reseña</button>
+                </div>
+            </form>
+            <ul id="lista-resenas" class="review-list" aria-label="Reseñas de la ruta"></ul>
+            <p id="resenas-vacio" class="empty" hidden>Esta ruta todavía no tiene reseñas.</p>
+        </div>
+    </dialog>
+
     <dialog id="dialogo-borrar" aria-labelledby="titulo-borrar">
         <form method="dialog" id="form-borrar">
             <h2 id="titulo-borrar">¿Borrar esta ruta?</h2>

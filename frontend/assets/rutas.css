@@ -57,6 +57,13 @@
 .rutas-page textarea { padding: .6rem; font: inherit; resize: vertical; border: 1px solid var(--line); border-radius: .45rem; }
 .rutas-page .checkbox-row { display: flex; align-items: center; gap: .5rem; }
 .rutas-page input[type="checkbox"] { accent-color: var(--green); }
+.review-dialog .page-head { margin: 0; }
+.review-dialog h2 { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+.rutas-page #form-resena[hidden] { display: none; }
+.review-list { margin: .75rem 0 0; padding: 0; list-style: none; }
+.review-list li { padding: .65rem 0; border-bottom: 1px solid var(--line); }
+.review-list li p { margin: .3rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-list time { margin-left: .6rem; color: var(--muted); font-size: .85rem; }
 @media (max-width: 31rem) {
     .rutas-page fieldset, .field-pair { grid-template-columns: minmax(0, 1fr); }
 }
