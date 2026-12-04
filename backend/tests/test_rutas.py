@@ -202,6 +202,58 @@ class PruebaRutas(unittest.TestCase):
         self.assertEqual((self.guardada(publica)["nombre"], self.guardada(privada)["nombre"]), ("Ajena", "Secreta"))
 
     # borrado
+    def test_administrador_puede_gestionar_ruta_ajena_privada(self):
+        ajena = self.sembrar(dueno=OTRA, activa=False)
+        url = f"/api/rutas/{ajena}"
+
+        self.assertEqual(self.cliente.get(url).status_code, 404)
+        self.usuario["roles"] = ["administrador"]
+        ruta, = self.cliente.get("/api/rutas").get_json()["rutas"]
+        self.assertEqual(ruta["id"], ajena)
+        self.assertFalse(ruta["es_mia"])
+        self.assertFalse(ruta["puede_favorita"])
+        self.assertTrue(ruta["puede_editar"])
+        self.assertEqual(self.cliente.get("/api/rutas?alcance=mias").get_json()["rutas"], [])
+        self.assertEqual(self.cliente.put(url + "/favorita").status_code, 404)
+
+        self.assertEqual(self.cliente.put(url, json={"nombre": "Revisada"}).status_code, 200)
+        self.assertEqual(self.guardada(ajena)["nombre"], "Revisada")
+        self.assertEqual(self.guardada(ajena)["creada_por"], OTRA)
+        self.assertEqual(self.cliente.delete(url).status_code, 204)
+        self.assertIsNone(self.guardada(ajena))
+
+    def test_favorita_es_personal_y_se_puede_guardar_y_quitar_mas_de_una_vez(self):
+        compartida = self.sembrar(dueno=OTRA, publica=True)
+        url = f"/api/rutas/{compartida}/favorita"
+        listado = "/api/rutas?alcance=favoritas"
+
+        for _ in range(2):
+            self.assertEqual(self.cliente.put(url, json={"usuario_id": OTRA}).status_code, 204)
+        self.assertEqual(len(self.db.rutas_favoritas.docs), 1)
+        guardada = self.db.rutas_favoritas.docs[0]
+        self.assertEqual(guardada["usuario_id"], YO)
+        self.assertIsInstance(guardada["guardada_en"], datetime)
+        favorita, = self.cliente.get(listado).get_json()["rutas"]
+        self.assertEqual(favorita["id"], compartida)
+        self.assertTrue(favorita["es_favorita"])
+
+        self.usuario = {"usuario_id": OTRA}
+        self.assertEqual(self.cliente.get(listado).get_json()["rutas"], [])
+        self.assertEqual(self.cliente.delete(url).status_code, 204)
+        self.usuario = {"usuario_id": YO}
+        self.assertTrue(self.cliente.get(f"/api/rutas/{compartida}").get_json()["ruta"]["es_favorita"])
+
+        for _ in range(2):
+            self.assertEqual(self.cliente.delete(url).status_code, 204)
+        self.assertEqual(self.cliente.get(listado).get_json()["rutas"], [])
+        self.assertIsNotNone(self.guardada(compartida))
+
+    def test_favoritas_respeta_visibilidad(self):
+        privada = self.sembrar(dueno=OTRA)
+        self.assertEqual(self.cliente.put(f"/api/rutas/{privada}/favorita").status_code, 404)
+        self.db.rutas_favoritas.insert_one({"usuario_id": YO, "ruta_id": ObjectId(privada)})
+        self.assertEqual(self.cliente.get("/api/rutas?alcance=favoritas").get_json()["rutas"], [])
+
     def test_borrar_quita_la_ruta_y_limpia_referencias(self):
         ruta_id, otra_id = self.sembrar(publica=True), self.sembrar(publica=True)
         oid, otro = ObjectId(ruta_id), ObjectId(otra_id)

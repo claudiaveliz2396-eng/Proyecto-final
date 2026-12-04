@@ -1,7 +1,6 @@
 """MongoDB mínimo en memoria, solo para las pruebas (no necesita servidor).
 
-Implementa lo que usan los módulos del backend: find/find_one con igualdad y $or,
-insert_one, find_one_and_update, update_many, delete_one y delete_many con $set.
+Implementa las operaciones de MongoDB que usa el módulo de rutas.
 """
 import copy
 from types import SimpleNamespace
@@ -14,6 +13,9 @@ def coincide(doc, filtro):
     for clave, esperado in filtro.items():
         if clave == "$or":
             if not any(coincide(doc, opcion) for opcion in esperado):
+                return False
+        elif isinstance(esperado, dict) and "$in" in esperado:
+            if doc.get(clave) not in esperado["$in"]:
                 return False
         elif doc.get(clave) != esperado:
             return False
@@ -61,6 +63,10 @@ class Coleccion:
                 doc.update(copy.deepcopy(cambios["$set"]))
                 return copy.deepcopy(doc) if return_document == ReturnDocument.AFTER else antes
         return None
+
+    def update_one(self, filtro, cambios, *, upsert=False):
+        if self.find_one(filtro) is None and upsert:
+            self.insert_one({**filtro, **cambios["$setOnInsert"]})
 
     def update_many(self, filtro, cambios):
         modificados = 0

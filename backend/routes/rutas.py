@@ -2,7 +2,7 @@
 
 Reglas de acceso:
 - Cada persona ve sus propias rutas y las rutas públicas y activas de las demás.
-- Solo quien creó una ruta puede editarla o borrarla.
+- Su creador puede editarla o borrarla. Un administrador puede gestionar todas las rutas.
 - ``creada_por`` sale siempre de la sesión; nunca se acepta del cuerpo de la petición.
 - Las calificaciones, los tramos y los puntos de interés no se editan aquí.
 
@@ -16,7 +16,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from flask import Blueprint, current_app, g, jsonify, request
 from pymongo import ReturnDocument
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from ..auth import json_fields, require_session
 from ..db import mongo
@@ -25,7 +25,7 @@ rutas = Blueprint("rutas", __name__)
 rutas.before_request(require_session)
 
 DIFICULTADES = ("facil", "media", "dificil")
-ALCANCES = ("todas", "mias", "publicas")
+ALCANCES = ("todas", "mias", "publicas", "favoritas")
 OBLIGATORIOS = (
     "nombre", "latitud_inicio", "longitud_inicio", "latitud_fin", "longitud_fin",
     "distancia_m", "dificultad",
@@ -153,16 +153,25 @@ def visibles():
     return {"$or": [{"creada_por": usuario_id()}, {"publica": True, "activa": True}]}
 
 
-def buscar(ruta_id):
-    """Ruta visible con ese id, o None si no existe, el id no es válido o no puede verla."""
+def es_administrador():
+    return "administrador" in g.usuario.get("roles", ())
+
+
+def buscar(ruta_id, *, gestion=False):
+    """Busca la ruta respetando la visibilidad del usuario y el permiso de gestión."""
     try:
         oid = ObjectId(ruta_id)
     except (InvalidId, TypeError):
         return None
-    return mongo().rutas.find_one({"_id": oid, **visibles()})
+    filtro = {} if gestion and es_administrador() else visibles()
+    return mongo().rutas.find_one({"_id": oid, **filtro})
 
 
-def serializar(doc):
+def clave_favorita(ruta_oid):
+    return {"usuario_id": usuario_id(), "ruta_id": ruta_oid}
+
+
+def serializar(doc, favorita=False):
     def coordenadas(clave):
         try:
             lng, lat = doc[clave]["coordinates"]
@@ -183,6 +192,7 @@ def serializar(doc):
         creada = creada.isoformat()
     else:
         creada = None
+    es_mia = doc.get("creada_por") == usuario_id()
     return {
         "id": str(doc["_id"]),
         "nombre": doc.get("nombre"),
@@ -197,18 +207,20 @@ def serializar(doc):
         "publica": bool(doc.get("publica")),
         "activa": bool(doc.get("activa")),
         "creada_en": creada,
-        "es_mia": doc.get("creada_por") == usuario_id(),
+        "es_mia": es_mia,
+        "puede_editar": es_mia or es_administrador(),
+        "puede_favorita": es_mia or bool(doc.get("publica") and doc.get("activa")),
+        "es_favorita": favorita,
         "num_calificaciones": len(puntajes),
         "calificacion_promedio": round(sum(puntajes) / len(puntajes), 1) if puntajes else None,
     }
 
 
-def ruta_propia(ruta_id):
-    """Devuelve ``(doc, None)`` si es suya o ``(None, respuesta_de_error)`` si no puede tocarla."""
-    doc = buscar(ruta_id)
+def ruta_editable(ruta_id):
+    doc = buscar(ruta_id, gestion=True)
     if doc is None:
         return None, error("No se encontró la ruta.", 404)
-    if doc.get("creada_por") != usuario_id():
+    if doc.get("creada_por") != usuario_id() and not es_administrador():
         return None, error("Solo puedes modificar tus propias rutas.", 403)
     return doc, None
 
@@ -219,22 +231,55 @@ def ruta_propia(ruta_id):
 def listar():
     alcance = request.args.get("alcance", "todas")
     if alcance not in ALCANCES:
-        return error("El alcance debe ser todas, mias o publicas.")
+        return error("El alcance debe ser todas, mias, publicas o favoritas.")
+    db = mongo()
+    favoritos = {doc["ruta_id"] for doc in db.rutas_favoritas.find({"usuario_id": usuario_id()})}
     filtro = {
-        "todas": visibles(),
+        "todas": {} if es_administrador() else visibles(),
         "mias": {"creada_por": usuario_id()},
         "publicas": {"publica": True, "activa": True},
+        "favoritas": {**visibles(), "_id": {"$in": list(favoritos)}},
     }[alcance]
-    docs = mongo().rutas.find(filtro).sort("creada_en", -1).limit(MAX_RUTAS)
-    return jsonify(rutas=[serializar(doc) for doc in docs])
+    docs = db.rutas.find(filtro).sort("creada_en", -1).limit(MAX_RUTAS)
+    return jsonify(rutas=[serializar(doc, doc["_id"] in favoritos) for doc in docs])
 
 
 @rutas.get("/<ruta_id>")
 def ver(ruta_id):
+    doc = buscar(ruta_id, gestion=True)
+    if doc is None:
+        return error("No se encontró la ruta.", 404)
+    favorita = mongo().rutas_favoritas.find_one(clave_favorita(doc["_id"])) is not None
+    return jsonify(ruta=serializar(doc, favorita))
+
+
+@rutas.put("/<ruta_id>/favorita")
+def guardar_favorita(ruta_id):
     doc = buscar(ruta_id)
     if doc is None:
         return error("No se encontró la ruta.", 404)
-    return jsonify(ruta=serializar(doc))
+    db = mongo()
+    clave = clave_favorita(doc["_id"])
+    try:
+        db.rutas_favoritas.update_one(
+            clave, {"$setOnInsert": {"guardada_en": datetime.now(timezone.utc)}}, upsert=True
+        )
+    except DuplicateKeyError:
+        # El índice único protege contra dos solicitudes simultáneas.
+        if db.rutas_favoritas.find_one(clave) is None:
+            raise
+    if db.rutas.find_one({"_id": doc["_id"]}) is None:
+        db.rutas_favoritas.delete_one(clave)
+        return error("No se encontró la ruta.", 404)
+    return current_app.response_class(status=204)
+
+
+@rutas.delete("/<ruta_id>/favorita")
+def quitar_favorita(ruta_id):
+    if not ObjectId.is_valid(ruta_id):
+        return error("No se encontró la ruta.", 404)
+    mongo().rutas_favoritas.delete_one(clave_favorita(ObjectId(ruta_id)))
+    return current_app.response_class(status=204)
 
 
 @rutas.post("")
@@ -261,7 +306,7 @@ def crear():
 
 @rutas.route("/<ruta_id>", methods=["PUT", "PATCH"])
 def editar(ruta_id):
-    doc, fallo = ruta_propia(ruta_id)
+    doc, fallo = ruta_editable(ruta_id)
     if fallo:
         return fallo
     datos, errores = leer(json_fields(), completo=False)
@@ -269,34 +314,32 @@ def editar(ruta_id):
         return error(" ".join(errores))
     if not datos:
         return error("No se envió ningún campo para modificar.")
-    # El filtro repite creada_por: aunque la ruta cambie de dueña entre la lectura y la escritura,
-    # nadie modifica una ruta ajena.
     actualizada = mongo().rutas.find_one_and_update(
-        {"_id": doc["_id"], "creada_por": usuario_id()},
+        {"_id": doc["_id"], "creada_por": doc["creada_por"]},
         {"$set": datos},
         return_document=ReturnDocument.AFTER,
     )
     if actualizada is None:
         return error("No se encontró la ruta.", 404)
-    return jsonify(ruta=serializar(actualizada))
+    favorita = mongo().rutas_favoritas.find_one(clave_favorita(actualizada["_id"])) is not None
+    return jsonify(ruta=serializar(actualizada, favorita))
 
 
 @rutas.delete("/<ruta_id>")
 def borrar(ruta_id):
-    doc, fallo = ruta_propia(ruta_id)
+    doc, fallo = ruta_editable(ruta_id)
     if fallo:
         return fallo
     db = mongo()
-    # Otras colecciones guardan el _id de la ruta. Se limpian antes de borrarla para no dejar
-    # referencias rotas: sin ruta, los favoritos no tienen sentido; los recorridos se conservan
-    # como recorridos libres y las notificaciones pasan a ser avisos de sistema.
-    db.rutas_favoritas.delete_many({"ruta_id": doc["_id"]})
+    # Los recorridos se conservan sin ruta y las notificaciones pasan a ser avisos de sistema.
     db.recorridos.update_many({"ruta_id": doc["_id"]}, {"$set": {"ruta_id": None}})
     db.notificaciones.update_many(
         {"tipo": "ruta", "referencia_mongo_id": doc["_id"]},
         {"$set": {"tipo": "sistema", "referencia_mongo_id": None}},
     )
-    if db.rutas.delete_one({"_id": doc["_id"], "creada_por": usuario_id()}).deleted_count == 0:
+    borrada = db.rutas.delete_one({"_id": doc["_id"], "creada_por": doc["creada_por"]})
+    db.rutas_favoritas.delete_many({"ruta_id": doc["_id"]})
+    if borrada.deleted_count == 0:
         return error("No se encontró la ruta.", 404)
     return current_app.response_class(status=204)
 

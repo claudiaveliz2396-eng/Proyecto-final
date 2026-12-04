@@ -14,6 +14,7 @@ const botonesFiltro = document.querySelectorAll("[data-filtro]");
 
 const DIFICULTAD = { facil: "Fácil", media: "Media", dificil: "Difícil" };
 const estado = { rutas: [], filtro: "todas", busqueda: "", editando: null, borrando: null };
+let ultimaCarga = 0;
 
 function mostrar(elemento, mensaje = "", tipo = "error") {
     elemento.textContent = mensaje;
@@ -90,21 +91,24 @@ function tarjeta(ruta) {
             dato("Calificación", calificacion)),
         nodo("p", "route-coords", `Inicio ${coordenada(ruta.latitud_inicio, ruta.longitud_inicio)} → Fin ${coordenada(ruta.latitud_fin, ruta.longitud_fin)}`));
     articulo.dataset.id = ruta.id;
-    if (ruta.es_mia) {
-        articulo.append(nodo("div", "actions-row", null,
-            boton("Editar", "editar", "button-secondary", ruta.nombre),
-            boton("Borrar", "borrar", "button-secondary danger-outline", ruta.nombre)));
+    const acciones = nodo("div", "actions-row");
+    if (ruta.puede_favorita) {
+        acciones.append(boton(ruta.es_favorita ? "★ Quitar de favoritas" : "☆ Guardar en favoritas",
+            "favorita", "button-secondary", ruta.nombre));
     }
+    if (ruta.puede_editar) {
+        acciones.append(
+            boton("Editar", "editar", "button-secondary", ruta.nombre),
+            boton("Borrar", "borrar", "button-secondary danger-outline", ruta.nombre));
+    }
+    articulo.append(acciones);
     return articulo;
 }
 
 function rutasVisibles() {
     const texto = estado.busqueda.trim().toLowerCase();
-    return estado.rutas.filter(ruta => {
-        if (estado.filtro === "mias" && !ruta.es_mia) return false;
-        if (estado.filtro === "publicas" && !(ruta.publica && ruta.activa)) return false;
-        return !texto || `${ruta.nombre} ${ruta.descripcion || ""}`.toLowerCase().includes(texto);
-    });
+    return estado.rutas.filter(ruta =>
+        !texto || `${ruta.nombre} ${ruta.descripcion || ""}`.toLowerCase().includes(texto));
 }
 
 function pintar() {
@@ -112,20 +116,41 @@ function pintar() {
     lista.replaceChildren(...visibles.map(tarjeta));
     lista.setAttribute("aria-busy", "false");
     vacio.hidden = visibles.length > 0;
-    vacio.textContent = estado.rutas.length === 0
-        ? "Aún no hay rutas. Crea la primera con «Nueva ruta»."
-        : "Ninguna ruta coincide con el filtro o la búsqueda.";
+    const mensajesVacios = {
+        todas: "Aún no hay rutas. Crea la primera con «Nueva ruta».",
+        mias: "Todavía no has creado ninguna ruta.",
+        publicas: "Todavía no hay rutas públicas.",
+        favoritas: "Todavía no tienes favoritas. Puedes guardarlas desde «Todas»."
+    };
+    vacio.textContent = estado.rutas.length
+        ? "Ninguna ruta coincide con la búsqueda."
+        : mensajesVacios[estado.filtro];
 }
 
-async function cargar() {
+async function cargar(mensaje = "") {
+    const carga = ++ultimaCarga;
+    vacio.hidden = true;
+    lista.setAttribute("aria-busy", "true");
+    mostrar(estadoPagina, "Cargando rutas…", "info");
     try {
-        estado.rutas = (await api("/api/rutas")).rutas;
-        mostrar(estadoPagina);
+        const { rutas } = await api(`/api/rutas?alcance=${estado.filtro}`);
+        if (carga !== ultimaCarga) return;
+        estado.rutas = rutas;
         pintar();
+        mostrar(estadoPagina, mensaje, "success");
     } catch (error) {
-        if (sesionVencida(error)) return;
+        if (carga !== ultimaCarga || sesionVencida(error)) return;
         lista.setAttribute("aria-busy", "false");
         mostrar(estadoPagina, mensajeDe(error));
+    }
+}
+
+function elegirFiltro(filtro) {
+    estado.filtro = filtro;
+    estado.rutas = [];
+    lista.replaceChildren();
+    for (const boton of botonesFiltro) {
+        boton.setAttribute("aria-pressed", String(boton.dataset.filtro === filtro));
     }
 }
 
@@ -177,16 +202,17 @@ formRuta.addEventListener("submit", async evento => {
     guardar.disabled = true;
     mostrar(estadoForm);
     try {
-        const { ruta } = await api(edicion ? `/api/rutas/${edicion.id}` : "/api/rutas", {
+        await api(edicion ? `/api/rutas/${edicion.id}` : "/api/rutas", {
             method: edicion ? "PUT" : "POST",
             data: leerFormulario()
         });
-        estado.rutas = edicion
-            ? estado.rutas.map(actual => actual.id === ruta.id ? ruta : actual)
-            : [ruta, ...estado.rutas];
         dialogoRuta.close();
-        pintar();
-        mostrar(estadoPagina, edicion ? "Ruta actualizada." : "Ruta creada.", "success");
+        if (!edicion) {
+            $("#buscar").value = "";
+            estado.busqueda = "";
+            elegirFiltro("mias");
+        }
+        await cargar(edicion ? "Ruta actualizada." : "Ruta creada.");
     } catch (error) {
         if (sesionVencida(error)) return;
         mostrar(estadoForm, mensajeDe(error));
@@ -218,10 +244,8 @@ formBorrar.addEventListener("submit", async evento => {
     mostrar(estadoBorrar);
     try {
         await api(`/api/rutas/${ruta.id}`, { method: "DELETE" });
-        estado.rutas = estado.rutas.filter(actual => actual.id !== ruta.id);
         dialogoBorrar.close();
-        pintar();
-        mostrar(estadoPagina, "Ruta borrada.", "success");
+        await cargar("Ruta borrada.");
     } catch (error) {
         if (sesionVencida(error)) return;
         mostrar(estadoBorrar, mensajeDe(error));
@@ -235,6 +259,18 @@ formBorrar.addEventListener("submit", async evento => {
     }
 });
 
+async function cambiarFavorita(ruta, accion) {
+    accion.disabled = true;
+    try {
+        await api(`/api/rutas/${ruta.id}/favorita`, { method: ruta.es_favorita ? "DELETE" : "PUT" });
+        await cargar(ruta.es_favorita ? "Quitaste la ruta de favoritas." : "Guardaste la ruta en favoritas.");
+    } catch (error) {
+        if (!sesionVencida(error)) mostrar(estadoPagina, mensajeDe(error));
+    } finally {
+        accion.disabled = false;
+    }
+}
+
 /* Eventos de la página */
 $("#nueva-ruta").addEventListener("click", () => abrirFormulario(null));
 $("#cancelar-ruta").addEventListener("click", () => dialogoRuta.close());
@@ -246,20 +282,20 @@ lista.addEventListener("click", evento => {
     const ruta = estado.rutas.find(actual => actual.id === accion.closest("article").dataset.id);
     if (!ruta) return;
     if (accion.dataset.accion === "editar") abrirFormulario(ruta);
-    else abrirBorrado(ruta);
+    if (accion.dataset.accion === "borrar") abrirBorrado(ruta);
+    if (accion.dataset.accion === "favorita") cambiarFavorita(ruta, accion);
 });
 
 for (const filtro of botonesFiltro) {
     filtro.addEventListener("click", () => {
-        estado.filtro = filtro.dataset.filtro;
-        for (const otro of botonesFiltro) otro.setAttribute("aria-pressed", String(otro === filtro));
-        pintar();
+        elegirFiltro(filtro.dataset.filtro);
+        cargar();
     });
 }
 
 $("#buscar").addEventListener("input", evento => {
     estado.busqueda = evento.target.value;
-    pintar();
+    if (lista.getAttribute("aria-busy") !== "true") pintar();
 });
 
 cargar();
